@@ -235,7 +235,7 @@ function aujourdhui() {
   <button class="tu v2 apercu" id="t-mont" aria-label="Voir le parcours, ${CAMPS[z].n}, ${altitude(n)} mètres"><svg viewBox="${px(pos) - 118} ${py(pos) - 210} 236 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${paysage()}${trace(pos)}${Array.from({ length: NB }, (_, i) => i > pos ? `<ellipse cx="${px(i)}" cy="${py(i)}" rx="17" ry="14" fill="#fff"/>` : '').join('')}<ellipse cx="${px(pos)}" cy="${py(pos)}" rx="26" ry="22" fill="#A0614D" stroke="#fff" stroke-width="6"/></svg><span class="etiq"><b style="font-size:21px;letter-spacing:-.03em">${altitude(n).toLocaleString('fr-FR')} m</b><br><span class="soft petit">${CAMPS[z].n}</span></span></button>
   <button class="tu encre" id="t-mus"><span class="titre">Ta musique</span><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><b class="bas">Apple Music pendant la séance</b></button>
   ${rec ? `<button class="tu x2 diner moutarde" id="t-rec">${plat(rec)}<span><span class="titre">Au menu ce soir</span><b style="display:block;font-size:20px;line-height:1.15;letter-spacing:-.02em;margin:4px 0 5px">${rec.n}</b><span class="soft petit">${rec.t} min, ${rec.prot} g de protéines</span></span></button>` : ''}
-  <section class="tu petrole"><p class="titre">Marche, 7 jours</p><svg class="anneau" viewBox="0 0 100 100" role="img" aria-label="${sem} minutes sur ${om}"><circle cx="50" cy="50" r="43" stroke="var(--piste)"/>${pm ? `<circle cx="50" cy="50" r="43" stroke="var(--jauge)" pathLength="100" stroke-dasharray="${pm * 100} 200" transform="rotate(-90 50 50)"/>` : ''}<text x="50" y="50">${sem}</text><text x="50" y="67" style="font-size:14px;font-weight:500;letter-spacing:0">sur ${om}</text></svg><button class="btn b2 bas" id="t-marche" style="background:#fff;color:#3A2C24">+10 min</button></section>
+  <section class="tu petrole"><p class="titre">Marche, 7 jours</p><svg class="anneau" viewBox="0 0 100 100" role="img" aria-label="${sem} minutes sur ${om}"><circle cx="50" cy="50" r="43" stroke="var(--piste)"/>${pm ? `<circle cx="50" cy="50" r="43" stroke="var(--jauge)" pathLength="100" stroke-dasharray="${pm * 100} 200" transform="rotate(-90 50 50)"/>` : ''}<text x="50" y="50">${sem}</text><text x="50" y="67" style="font-size:14px;font-weight:500;letter-spacing:0">sur ${om}</text></svg><button class="btn b2 bas" id="t-marche" style="background:#fff;color:#3A2C24">${Object.keys(S.pas).length ? 'Mes pas' : '+10 min'}</button></section>
   ${ado ? `<button class="tu" id="t-bib"><span class="titre">Mouvements</span><b class="num">${Object.values(EXOS).filter(e => !e.cache).length}</b><span class="bas">à découvrir avant de les faire</span></button>`
     : `<button class="tu" id="t-corps"><span class="titre">Ton corps</span>${der ? `<span class="num"><span data-cpt="${der.kg}" data-dec="${der.kg % 1 ? 1 : 0}">${nb(der.kg)}</span><small>kg</small></span>${v.length > 1 ? `<svg class="bas" viewBox="-4 -4 128 52" aria-hidden="true" style="overflow:visible"><path d="M${v.map((y, i) => `${(i / (v.length - 1) * 120).toFixed(1)} ${(40 - (ma > mi ? (y - mi) / (ma - mi) : .5) * 36).toFixed(1)}`).join('L')}" fill="none" stroke="light-dark(#8A5A44,#D9A98A)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>` : '<span class="soft petit bas">Ajoute un relevé pour voir la courbe.</span>'}` : `${ic('plus')}<b class="bas">Entre une première mesure, ton avatar s’ajuste</b>`}</button>`}
   <section class="tu x4"><div class="ligne"><h2 class="g">Habitudes</h2><button class="btn b2" id="t-hab">Tout voir</button></div><div class="coches">${H.map(x => `<button data-h="${x.id}" aria-pressed="${!!h[x.id]}"><span class="rd">${ic('ok')}</span>${x.n}</button>`).join('')}</div></section></div></div>`;
@@ -243,7 +243,7 @@ function aujourdhui() {
   const va = x => () => { vue = x; ouvrir(); }, re = () => { sauver(); const y = scrollY; aujourdhui(); scrollTo(0, y); };
   $('#go').onclick = () => B ? jouer() : detail(n); $('#t-mont').onclick = va('mont'); $('#t-mus').onclick = sons; $('#t-hab').onclick = va('hab'); if (rec) $('#t-rec').onclick = () => recette(rec.id);
   if ($('#t-corps')) $('#t-corps').onclick = () => { va('moi')(); if (!der) $('#mesurer')?.click(); }; if ($('#t-bib')) $('#t-bib').onclick = () => { va('moi')(); $('#biblio').click(); };
-  $('#t-marche').onclick = () => { const o = S.hab[k] || {}; S.hab[k] = { ...o, marche: (o.marche || 0) + 10 }; re(); toast('10 minutes ajoutées'); };
+  $('#t-marche').onclick = () => { if (Object.keys(S.pas).length) return importerPas(re); const o = S.hab[k] || {}; S.hab[k] = { ...o, marche: (o.marche || 0) + 10 }; re(); toast('10 minutes ajoutées'); };
   app.querySelectorAll('.coches [data-h]').forEach(b => b.onclick = () => { const o = S.hab[k] || {}, on = !o[b.dataset.h]; S.hab[k] = { ...o, [b.dataset.h]: on ? 1 : 0 }; b.setAttribute('aria-pressed', on); if (on) son(700, .08); sauver(); });
 }
 
@@ -416,19 +416,67 @@ function recette(id) {
   }); h();
 }
 
+/* ---------- Pas de l’iPhone, via Raccourcis ---------- */
+/* Le raccourci copie « pas », un total par ligne, puis « date 29 déc. 2026 à 21:00 » (celle du dernier). Rend { n, d, J } ou { err }. */
+const MOIS = [/^(jan)/, /^(f[ée]v|feb)/, /^mar/, /^(avr|apr)/, /^(mai|may)/, /^(juin|jun)/, /^(juil|jul)/, /^(ao[uû]|aug)/, /^sep/, /^oct/, /^nov/, /^d[ée]c/];
+function lirePas(txt) {
+  const t = String(txt).normalize('NFC').toLowerCase().replace(/[\u00a0\u202f\u2009]/g, ' ').trim(), x = t.match(/^pas\b\s*:?([\s\S]*?)\bdate\b\s*:?([\s\S]*)$/);
+  if (!x) return { err: 'Je ne trouve pas tes pas dans ce qui est copié. Lance ton raccourci « Mes pas », puis réessaie.' };
+  const B = x[1].split('\n').map(l => l.trim()).filter(l => /\d/.test(l));
+  if (!B.length) return { err: 'Santé n’a renvoyé aucun pas. Vérifie que Raccourcis a le droit de lire tes pas, avec l’iPhone déverrouillé.' };
+  let N = B.map(l => Math.round(parseFloat(l.match(/\d[\d ]*(?:[.,]\d+)*/)[0].replace(/ /g, '').replace(/^(\d{1,3})((?:[.,]\d{3})+)(?!\d)/, (_, a, b) => a + b.replace(/[.,]/g, '')).replace(',', '.'))));
+  if (N.some(n => !(n >= 0 && n <= 100000))) return { err: 'Un de ces nombres de pas semble impossible. Vérifie ton raccourci.' };
+  /* « 7 derniers jours » donne 8 totaux, le dernier pour aujourd'hui (15 pour 14 jours). Un autre compte = un jour absent : on ne devine pas les dates. */
+  if ((N.length === 9 || N.length === 16) && !N.at(-1)) N.pop();
+  if (N.length !== 8 && N.length !== 15) { const P = N.filter(n => n); if (P.length > 1) return { err: `J’ai reçu ${N.length} totaux au lieu de 8, je ne peux pas savoir à quels jours ils correspondent. Dans le raccourci, règle le filtre sur les 7 derniers jours et « Regrouper par » sur Jour.` }; N = [P[0] || 0]; }
+  let m, a, o, j; const q = x[2];
+  if (m = q.match(/(\d{4})-(\d{1,2})-(\d{1,2})/)) [, a, o, j] = m; else if (m = q.match(/(\d{1,2})[/.](\d{1,2})[/.](\d{4}|\d{2})/)) [, j, o, a] = m;
+  else { let nom; if (m = q.match(/(\d{1,2})(?:er)?\s+([a-zéû]+)\.?,?\s+(\d{4})/)) [, j, nom, a] = m; else if (m = q.match(/([a-zéû]+)\.?\s+(\d{1,2}),?\s+(\d{4})/)) [, nom, j, a] = m; o = m ? MOIS.findIndex(e => e.test(nom)) + 1 : 0; }
+  a = +a < 100 ? +a + 2000 : +a; const d = new Date(a, o - 1, +j), jours = Math.round((new Date().setHours(0, 0, 0, 0) - d) / 864e5);
+  if (!m || !+o || d.getMonth() !== o - 1) return { err: 'Il manque la date. Dans l’action Texte du raccourci, ajoute « Date actuelle » après le mot date.' };
+  if (jours < 0 || jours > 31) return { err: 'Cette copie date d’un autre moment. Relance ton raccourci, puis réessaie.' };
+  return { n: N.at(-1), d: jourCle(d), J: N.map((n, i) => [jourCle(new Date(a, o - 1, +j - (N.length - 1 - i))), n]) };
+}
+const minPas = n => Math.round(n / 100);           // repère courant : environ 100 pas par minute de marche
+/* Un ou plusieurs jours, datés un par un ou par la date du dernier. Le total d'un jour ne fait que monter : on garde le plus grand,
+   ainsi réimporter ne compte rien deux fois et un premier jour coupé n'écrase pas un jour complet. */
+function poserPas(txt) {
+  const R = String(txt).trim().split(/\n(?=\s*pas\b)/i).map(lirePas), J = {}; R.forEach(x => { x.J?.forEach(([d, n]) => J[d] = Math.max(J[d] || 0, n)); });
+  const K = Object.keys(J), D = K.filter(d => J[d]); if (!K.length) return R[0];
+  (D.length ? D : [jourCle()].filter(d => d in J)).forEach(d => { const o = S.hab[d] || {}, n = Math.max(S.pas[d] || 0, J[d]); S.pas = { ...S.pas, [d]: n }; S.hab[d] = { ...o, marche: Math.max(o.marche || 0, minPas(n)) }; }); sauver();
+  const d = D[0], hier = new Date(); hier.setDate(hier.getDate() - 1);
+  toast(D.length > 1 ? `${D.length} jours de marche à jour` : !d ? 'Aucun pas à ajouter' : `${J[d].toLocaleString('fr-FR')} pas ${d === jourCle() ? 'aujourd’hui' : d === jourCle(hier) ? 'hier' : `le ${new Date(d + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`}`); return { jours: D.length };
+}
+async function importerPas(apres) {
+  let t = null; try { t = await navigator.clipboard.readText(); } catch {}
+  const x = t ? poserPas(t) : { err: 'Lance d’abord ton raccourci « Mes pas », puis colle ici ce qu’il a copié.' }; if (!x.err) return apres();
+  ouvrirDlg(`<h2 style="padding-right:52px">Importer mes pas</h2><p id="perr" role="status">${x.err}</p><textarea id="pt" rows="3" aria-label="Texte copié par le raccourci" placeholder="Colle ici"></textarea><button class="btn" id="pok">Ajouter mes pas</button><button class="btn b2" id="paide">Créer le raccourci sur mon iPhone</button>`, () => {
+    $('#paide').onclick = () => guidePas(apres); $('#pok').onclick = () => { const y = poserPas($('#pt').value); if (y.err) $('#perr').textContent = y.err; else { dlg.close(); apres(); } }; });
+}
+function guidePas(apres) {
+  const L = a => `<ol style="padding-left:20px;display:grid;gap:9px;margin:8px 0 0">${a.map(x => `<li>${x}</li>`).join('')}</ol>`;
+  ouvrirDlg(`<h2 style="padding-right:52px">Relier les pas de mon iPhone</h2><p>L’appli Raccourcis lit tes pas dans Santé et les copie. Cairn les colle. Rien ne passe par un autre service. Selon ta version d’iOS, les noms peuvent changer un peu.</p>
+  <div class="note"><h3>1. Le raccourci, une seule fois</h3>${L(['Ouvre <b>Raccourcis</b>, touche <b>+</b> et nomme-le <b>Mes pas</b>.', 'Ajoute <b>Rechercher des échantillons de santé</b> (Find Health Samples).', 'Type : <b>Pas</b> (Steps). Filtre : <b>Date de début</b> (Start Date) dans les <b>7 derniers jours</b>. Regrouper par (Group by) : <b>Jour</b>.', 'Ajoute <b>Texte</b> : écris <b>pas</b>, insère <b>Échantillons de santé</b> (Health Samples), écris <b>date</b>, insère <b>Date actuelle</b> (Current Date).', 'Ajoute <b>Copier dans le presse-papiers</b> (Copy to Clipboard), lance le raccourci et autorise la lecture des pas.'])}<p class="soft petit">Le résultat doit donner « pas », 8 nombres (un par jour, aujourd’hui en dernier), puis « date » et la date du jour.</p></div>
+  <div class="note"><h3>2. Quand tu veux, dans Cairn</h3><p>Lance <b>Mes pas</b>, puis touche <b>Importer mes pas</b> et <b>Coller</b>. Tous les jours reçus se mettent à jour, même ceux déjà importés, sans rien compter deux fois. Une fois par semaine suffit.</p></div>
+  <div class="note"><h3>3. Un rappel, si tu veux</h3><p>Dans Raccourcis, onglet <b>Automatisation</b> : <b>Heure de la journée</b>, un jour par semaine, <b>Exécuter immédiatement</b>, raccourci <b>Mes pas</b>. Ajoute <b>Afficher la notification</b> à la fin du raccourci. L’iPhone doit être déverrouillé à ce moment, sinon Santé reste fermé.</p></div>
+  <p class="soft petit">Le temps de marche est estimé à 100 pas par minute. Il compte aussi les petits pas à la maison.</p><button class="btn" id="pgo">Importer mes pas</button>`, () => $('#pgo').onclick = () => importerPas(() => { if (dlg.open) dlg.close(); apres(); }));
+}
+
 /* ---------- Habitudes ---------- */
 function habitudes() {
   const k = jourCle(), h = S.hab[k] || {}, z = exped(etape()) ? 5 : campDe(etape()), obj = [60, 80, 100, 120, 140, 150][z], ouv = Math.min(6, z + 2); zone(etape());
   let sem = 0; const l = lundi(); for (let i = 0; i < 7; i++) { const d = new Date(l); d.setDate(d.getDate() + i); sem += S.hab[jourCle(d)]?.marche || 0; }
-  const set = (id, v) => { S.hab[k] = { ...h, [id]: v }; sauver(); const y = scrollY; habitudes(); scrollTo(0, y); };
+  const re = () => { const y = scrollY; habitudes(); scrollTo(0, y); }, set = (id, v) => { S.hab[k] = { ...h, [id]: v }; if (id === 'marche' && !v) delete S.pas[k]; sauver(); re(); }, np = S.pas[k];
   const p = Math.min(1, sem / obj);
   app.innerHTML = `<div class="page"><header class="tete"><div class="ligne"><button class="rond" id="rt" aria-label="Retour à aujourd’hui" style="background:var(--card);color:var(--ink)">${ic('retour')}</button><h1>Habitudes</h1></div></header><div class="bento">
   <section class="tu x2 petrole"><p class="titre">Marche de la semaine</p><p class="num" style="font-size:56px"><span data-cpt="${sem}">${sem}</span><small>min</small></p><p>Objectif du camp : ${obj} minutes. On monte par paliers vers 150.</p><div class="jauge" style="background:var(--piste)" role="img" aria-label="${Math.round(p * 100)} % de l’objectif"><i style="width:${p * 100}%;background:var(--jauge)"></i></div>
-  <div class="ligne" style="flex-wrap:wrap;gap:8px">${[5, 10, 20].map(n => `<button class="btn b2" data-m="${n}" style="background:#fff;color:#3A2C24">+${n} min</button>`).join('')}${h.marche ? `<button class="btn b2" data-m="${-h.marche}" style="background:none;color:inherit">Effacer aujourd’hui</button>` : ''}</div></section>
+  <div class="ligne" style="flex-wrap:wrap;gap:8px">${[5, 10, 20].map(n => `<button class="btn b2" data-m="${n}" style="background:#fff;color:#3A2C24">+${n} min</button>`).join('')}${h.marche ? `<button class="btn b2" data-m="${-h.marche}" style="background:none;color:inherit">Effacer aujourd’hui</button>` : ''}</div>
+  ${np != null ? `<p><b>${np.toLocaleString('fr-FR')} pas</b> aujourd’hui, environ ${minPas(np)} min de marche (estimé).</p>` : ''}<button class="btn b2" id="imp" style="background:#fff;color:#3A2C24">${ic('pas')}Importer mes pas</button><button class="lien petit" id="rel">Relier les pas de mon iPhone</button></section>
   <section class="tu x2 v2"><h2>Aujourd’hui</h2>${HABITS.slice(1).map((x, i) => i + 1 < ouv ? `<button class="hab" data-h="${x.id}" aria-pressed="${!!h[x.id]}"><svg class="ic t" viewBox="0 0 24 24" aria-hidden="true">${ICONES[x.ic]}</svg><span class="g" style="flex:1"><b>${x.n}</b><br><span class="soft petit">${x.d}</span></span>${h[x.id] ? ic('ok') : ''}</button>` : `<div class="hab v">${ic('verrou')}<span><b>${x.n}</b><br><span class="soft petit">Arrive au camp ${CAMPS[i].n}</span></span></div>`).join('')}
   <p class="soft petit">Une seule habitude nouvelle par camp. Tout changer d’un coup, c’est le meilleur moyen de tout lâcher.</p></section>
   <section class="tu x2"><h2>Tes sept derniers jours</h2><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center">${Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); const j = S.hab[jourCle(d)] || {}, n = Object.values(j).filter(Boolean).length, sp = S.hist.some(x => jourCle(new Date(x.t)) === jourCle(d)); return `<div><div style="height:74px;border-radius:12px;background:var(--fill);display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden"><i style="display:block;height:${Math.min(100, n / ouv * 100)}%;background:${sp ? 'var(--act)' : 'var(--sun)'}"></i></div><span class="petit">${d.toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '')}</span></div>`; }).join('')}</div><p class="soft petit">Hauteur : habitudes tenues. En brun foncé : les jours avec séance.</p></section></div></div>`;
   $('#rt').onclick = () => { vue = 'auj'; ouvrir(); };
+  $('#imp').onclick = () => importerPas(re); $('#rel').onclick = () => guidePas(re);
   app.querySelectorAll('[data-m]').forEach(b => b.onclick = () => set('marche', Math.max(0, (h.marche || 0) + +b.dataset.m)));
   app.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { son(700, .08); set(b.dataset.h, h[b.dataset.h] ? 0 : 1); });
 }
@@ -451,7 +499,7 @@ function progres() {
 /* ---------- Moi ---------- */
 function moi() {
   const p = S.profil, n = etape(), gagne = i => n >= i * 6 + 6; zone(n);
-  const I = [['installer', 'tel', 'Mettre Cairn sur mon écran d’accueil'], ['sons', 'musique', 'Musique et sons'], ['agenda', 'cale', 'Des rappels dans mon agenda'], ['biblio', 'livre', 'Tous les mouvements'], ['science', 'coeur', 'Ce que dit la science'], ['refaire', 'refaire', 'Refaire le test'], ['sauve', 'copie', 'Sauvegarder ou transférer'], ['raz', 'alerte', 'Tout effacer']];
+  const I = [['installer', 'tel', 'Mettre Cairn sur mon écran d’accueil'], ['sons', 'musique', 'Musique et sons'], ['agenda', 'cale', 'Des rappels dans mon agenda'], ['relier', 'pas', 'Relier les pas de mon iPhone'], ['biblio', 'livre', 'Tous les mouvements'], ['science', 'coeur', 'Ce que dit la science'], ['refaire', 'refaire', 'Refaire le test'], ['sauve', 'copie', 'Sauvegarder ou transférer'], ['raz', 'alerte', 'Tout effacer']];
   app.innerHTML = `<div class="page"><header class="tete"><h1>${esc(p.nom) || 'Mon profil'}</h1><p class="soft">${p.archi[0]}. ${p.jours} séances de ${p.duree} min par semaine.</p></header><div class="bento">
   ${htmlCorps()}
   <section class="tu x2"><h2>Rythme</h2><p class="soft petit">Durée d’une séance, puis nombre par semaine.</p><div class="seg" role="group" aria-label="Durée">${[10, 20, 30].map(d => `<button data-du="${d}" aria-pressed="${p.duree === d}">${d} min</button>`).join('')}</div><div class="seg" role="group" aria-label="Séances par semaine">${[2, 3, 4].map(d => `<button data-jo="${d}" aria-pressed="${p.jours === d}">${d} fois</button>`).join('')}</div></section>
@@ -469,7 +517,7 @@ function moi() {
   $('#refaire').onclick = () => ouvrirDlg(`<h2 style="padding-right:52px">Refaire le test ?</h2><p>Tes pierres et ton altitude restent. Seuls le niveau et les réglages sont recalculés.</p><button class="btn" id="oui">Refaire le test</button>`, () => $('#oui').onclick = () => { dlg.close(); S.qi = 0; S.accord = false; sauver(); question(); });
   $('#raz').onclick = () => ouvrirDlg(`<h2 style="padding-right:52px">Tout effacer ?</h2><p>Tes ${n} étapes, ton profil et tes habitudes seront supprimés. C’est définitif.</p><button class="btn" id="oui">Effacer et recommencer</button><button class="btn b2" id="non">Garder ma progression</button>`, () => { $('#non').onclick = () => dlg.close(); $('#oui').onclick = () => { dlg.close(); S = etatNeuf(); S.v3 = 1; S.raz = Date.now(); majCorps(); sauver(); accueil(); }; });
   $('#sauve').onclick = () => ouvrirDlg(`<h2 style="padding-right:52px">Sauvegarder ou transférer</h2><p>Copie ce code et colle-le dans Cairn sur un autre appareil. Il contient ton profil : garde-le pour toi.</p><textarea id="code" rows="4" readonly>${code()}</textarea><button class="btn" id="cc">${ic('copie')}Copier le code</button><button class="btn b2" id="ii">Coller un code</button>`, () => { $('#cc').onclick = async () => { try { await navigator.clipboard.writeText($('#code').value); toast('Code copié'); } catch { $('#code').select(); toast('Sélectionné : copie-le à la main'); } }; $('#ii').onclick = importer; });
-  $('#sons').onclick = sons; $('#installer').onclick = installer; $('#agenda').onclick = agenda;
+  $('#sons').onclick = sons; $('#installer').onclick = installer; $('#agenda').onclick = agenda; $('#relier').onclick = () => guidePas(re);
 }
 function importer() {
   ouvrirDlg(`<h2 style="padding-right:52px">Coller ton code</h2><textarea id="ci" rows="5" aria-label="Code de sauvegarde"></textarea><p id="err" class="soft">Il remplace ce qui est enregistré ici.</p><button class="btn" id="cok">Restaurer</button>`, () => $('#cok').onclick = () => { try { const x = JSON.parse(decodeURIComponent(escape(atob($('#ci').value.trim())))); if (!x.v || !Array.isArray(x.hist)) throw 0; S = { ...etatNeuf(), ...x }; S.raz = Date.now() - 1; sauver(); dlg.close(); vue = 'auj'; ouvrir(); toast('Progression restaurée'); } catch { $('#err').textContent = 'Ce code est incomplet. Recopie-le en entier depuis l’autre appareil.'; } });
