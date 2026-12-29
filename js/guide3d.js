@@ -78,8 +78,32 @@ const Scene3 = (() => {
       setMonde(B('avant' + s), Qa); setMonde(B('main' + s), Qm_);
       const O = B('main' + s).getWorldPosition(v()); mains[s] = { p: O.clone().addScaledVector(H, pl * 1.02).addScaledVector(N, av.poing ? .2 : .1), H: H.clone(), N: N.clone(), ax: H.clone().cross(N).normalize() };
     }
-    av.cligner(t % 3.7 > 3.56 ? 1 : 0);
     return mains;
+  }
+
+  /* ---------- Expressions : le visage suit le geste, le souffle et la fatigue ---------- */
+  const CARDIO = new Set(['marche', 'genouxH', 'stepjack', 'boxe']), CALME = new Set(['bras', 'chatvache', 'enfant', 'hanche', 'respi']), YEUXCLOS = { enfant: .95, respi: .9, hanche: .25 };
+  const POUSSE = /^(pousse|remonte|repousse|monte|tire|écarte|redresse|étire|tends|souffle|l’autre)/i, onde = x => .5 + .5 * Math.sin(x);
+  function humeur(G, e) {                          // -> réglages du visage visés, 0 à 1
+    const id = e.ident, t = G.t, h = G.o.humeur?.() || {}, f = borne(h.fatigue ?? .35, 0, 1), k = G.k[Math.max(0, G.ph3)] || {}, eff = POUSSE.test(k.l || '') && !/lentement/.test(k.l) ? 1 : 0;
+    if (id === 'victoire') return { sourire: 1, ouvre: .22 + .12 * onde(t * 7), plisse: .35, leve: .6, cam: 1 };
+    if (id === 'salut') return { sourire: .85, ouvre: .10, leve: .35 + .3 * onde(t * 2.4), cam: 1 };
+    if (id === 'repos') return { sourire: .38 + .2 * onde(t * .5), leve: .25 * onde(t * .37 + 2), cam: 1 };
+    if (h.repos) { const s = borne(h.depuis / 7, 0, 1), r = onde(t * 3.4); return { souffle: (1 - s) * .55 * r, ouvre: (1 - s) * .16 * (1 - r), triste: (1 - s) * .55, clos: (1 - s) * .25, sourire: s * .6, leve: s * .2, cam: s }; }      // reprend son souffle, puis sourit
+    if (CALME.has(id)) { const s = /^souffle/i.test(k.l || ''); return { sourire: .32, souffle: s ? .35 : 0, triste: .15, clos: YEUXCLOS[id] || 0, leve: id === 'bras' ? .3 : 0 }; }
+    if (CARDIO.has(id)) { const r = onde(t * (3.2 + 2.6 * f)); return id === 'boxe' ? { fronce: .6 + .3 * f, plisse: .3, souffle: .55 * r, sourire: -.15 } : { sourire: .5 - .45 * f, souffle: (.15 + .5 * f) * r, ouvre: (.05 + .15 * f) * (1 - r), triste: .5 * f, leve: .2 * (1 - f) }; }
+    if (id.startsWith('plank')) return { fronce: .45 + .45 * f, serre: .15 + .7 * f * (1 - eff), souffle: eff * (.35 + .3 * f), plisse: .15 + .45 * f, sourire: -.2 };
+    return eff ? { fronce: .45 + .5 * f, souffle: .5 * (1 - f * .6), serre: .15 + .75 * f, plisse: .15 + .5 * f, sourire: -.2 - .2 * f }        // pousse : souffle, puis grimace quand la fin approche
+      : { fronce: .25 + .2 * f, ouvre: .05 + .08 * f, triste: .35 * f, sourire: .12 * (1 - f) };                                               // redescend : inspire, concentrée
+  }
+  const TRAITS = ['sourire', 'ouvre', 'souffle', 'serre', 'plisse', 'ecarquille', 'fronce', 'leve', 'triste', 'clos', 'gx', 'gy'];
+  function mimer(G, e) {
+    const c = humeur(G, e), t = G.t, dt = t - (G.tv ?? -9), sec = dt < 0 || dt > .5 || !G.vis; G.tv = t; const x = G.vis ||= {};
+    if (c.cam) { const h = av.sq.bones[I.head], p = h.parent && h.worldToLocal(cam.position.clone()), y = p.y - 1; c.gx = borne(Math.atan2(p.x, Math.abs(p.z)), -.26, .26) * c.cam; c.gy = borne(Math.atan2(y, Math.hypot(p.x, p.z)), -.16, .16) * c.cam; if (p.z < 0) c.gx = c.gy = 0; }
+    else { c.gx = Math.sin(Math.floor(t / 2.3) * 2.4) * .06; c.gy = 0; }
+    for (const n of TRAITS) { const v = c[n] || 0, w = n[0] === 'g' ? 14 : 7; x[n] = sec ? v : x[n] + (v - x[n]) * (1 - Math.exp(-w * dt)); }
+    const cy = Math.floor(t / 3.4), u = t - cy * 3.4 - 1.1 - 1.5 * (cy * .618 % 1), cl = u > 0 && u < .22 ? (u < .07 ? u / .07 : 1 - (u - .07) / .15) : 0;      // clignements irréguliers
+    av.visage(x, Math.max(cl, x.clos) * 1.25); av.regard(x.gx, x.gy);
   }
 
   /* ---------- Décor et matériel ---------- */
@@ -107,15 +131,26 @@ const Scene3 = (() => {
 
   /* ---------- Accessoires de tête ---------- */
   let acc = null, accId = null;
+  /* Chaque couvre-chef a son repère : centre du bord (y, z), inclinaison, demi-axes. Les cheveux, chignon compris, sont ramenés dessous. */
+  const CHEF = { casquette: { y: 7.66, z: .45, inc: -.17, a: 1.18, b: 1.18, c: 1.36 }, bonnet: { y: 7.60, z: .44, inc: -.20, a: 1.19, b: 1.24, c: 1.36 }, bandeau: { y: 7.86, z: .43, inc: -.24, a: 1.13, c: 1.25 } };
+  const tasser = k => A => { const C = Math.cos(k.inc), S = Math.sin(k.inc); for (let i = 0; i < A.length; i += 3) {
+    const Y = A[i + 1] - k.y, Z = A[i + 2] - k.z, y = Y * C + Z * S, z = Z * C - Y * S, x = A[i], h = Math.hypot(x / k.a, z / k.c); let nx = x, ny = y, nz = z;
+    if (k.b) { if (y > 0) { const d = Math.hypot(h, y / k.b), m = .925 - .4 * THREE.MathUtils.smoothstep(y, .15, .5); if (d > m) { const e = m / d; nx *= e; ny *= e; nz *= e; } } else { const m = .925 + THREE.MathUtils.smoothstep(-y, .05, .6) * .5; if (h > m) { nx *= m / h; nz *= m / h; } } }
+    else { const m = .985 + THREE.MathUtils.smoothstep(Math.abs(y), .07, .42) * .8; if (h > m) { nx *= m / h; nz *= m / h; } }
+    A[i] = nx; A[i + 1] = k.y + ny * C - nz * S; A[i + 2] = k.z + nz * C + ny * S; } };
   function coiffe(id) {
-    if (accId === id) return; accId = id; acc?.removeFromParent(); acc = null; if (!id) return;
-    const g = acc = new THREE.Group(), h = av.J[I.head], cy = 7.95 - h[1], cz = .33 - h[2], j = mat('#E6C7A4', .7), bl = mat('#B98A72', .7), rg = mat('#E23D1C', .9), nr = mat('#16323A', .3);
-    const dome = (m, s, y0) => { const b = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24, 0, 7, 0, Math.PI / 2), m); m.side = THREE.DoubleSide; b.scale.set(...s); b.position.set(0, y0, cz); b.castShadow = true; g.add(b); return b; };
-    const anneau = (m, a, b, r, y, inc = 0) => { const t = new THREE.Mesh(new THREE.TorusGeometry(1, r, 12, 60), m); t.rotation.x = Math.PI / 2 + inc; t.scale.set(a, b, 2.2); t.position.set(0, y, cz); t.castShadow = true; g.add(t); return t; };
-    if (id === 'bandeau') anneau(j, 1.2, 1.36, .075, cy + .02, -.2);
-    if (id === 'casquette') { const d = dome(bl, [1.31, 1.3, 1.48], cy); d.rotation.x = -.12; const b = new THREE.Mesh(new THREE.CylinderGeometry(1.08, 1.08, .08, 40, 1, false, -Math.PI / 2, Math.PI), mat('#8A6650', .7)); b.scale.z = 1.15; b.position.set(0, cy + .17, cz + 1.12); b.rotation.x = .12; b.castShadow = true; g.add(b); }
-    if (id === 'bonnet') { const d = dome(rg, [1.32, 1.42, 1.48], cy); d.rotation.x = -.12; anneau(mat('#ffffff', .95), 1.27, 1.43, .12, cy + .02, -.12); const p = new THREE.Mesh(new THREE.SphereGeometry(.33, 24, 16), mat('#ffffff', .95)); p.position.set(0, cy + 1.62, cz - .2); g.add(p); }
-    if (id === 'lunettes') { for (const s of ['L', 'R']) { const [c, r] = Av.D.yeux[s], t = new THREE.Mesh(new THREE.TorusGeometry(r * 1.16, .035, 12, 44), nr); t.position.set(c[0] * 1.02 - h[0], c[1] - h[1] - .02, c[2] - h[2] + r * 1.05); g.add(t); const b = cyl(.03, 1.3, nr, g, Math.sign(c[0]) * .98, c[1] - h[1] + .06, c[2] - h[2] - .35); b.rotation.x = Math.PI / 2; } const p = cyl(.03, .12, nr, g, 0, Av.D.yeux.L[0][1] - h[1] + .06, Av.D.yeux.L[0][2] - h[2] + Av.D.yeux.L[1] * 1.12); p.rotation.z = Math.PI / 2; }
+    if (accId === id) return; accId = id; acc?.removeFromParent(); acc = null; const k = CHEF[id]; av.coiffeSous(k ? tasser(k) : null); if (!id) return;
+    const g = acc = new THREE.Group(), h = av.J[I.head], nr = mat('#16323A', .3);
+    if (k) {
+      const t = new THREE.Group(); t.position.set(0, k.y - h[1], k.z - h[2]); t.rotation.x = k.inc; g.add(t);
+      const pose = (geo, m, x, y, z) => { const b = new THREE.Mesh(geo, m); b.position.set(x, y, z); b.castShadow = true; t.add(b); return b; };
+      const dome = c => { const m = mat(c, .85); pose(new THREE.SphereGeometry(1, 48, 28, 0, Math.PI * 2, 0, Math.PI / 2), m, 0, 0, 0).scale.set(k.a, k.b, k.c); };
+      const bord = (c, r, haut, y = 0) => { const b = pose(new THREE.TorusGeometry(1, r, 14, 72), mat(c, .9), 0, y, 0); b.rotation.x = Math.PI / 2; b.scale.set(k.a, k.c, haut); };
+      if (id === 'bandeau') bord('#E6C7A4', .042, 2.6);
+      if (id === 'casquette') { dome('#B98A72'); bord('#A77A63', .022, 2.2, .03); const v2 = pose(new THREE.CylinderGeometry(1, 1, .05, 48, 1, false, -Math.PI / 2, Math.PI), mat('#8A6650', .75), 0, .17, k.c * .62); v2.scale.set(.98, 1, 1.22); v2.rotation.x = .30; const p = pose(new THREE.SphereGeometry(.06, 16, 10), mat('#8A6650', .75), 0, k.b, 0); p.scale.y = .5; }
+      if (id === 'bonnet') { dome('#E23D1C'); bord('#ffffff', .075, 2.3, .06); pose(new THREE.SphereGeometry(.21, 24, 16), mat('#ffffff', .95), 0, k.b + .13, 0); }
+    }
+    if (id === 'lunettes') { for (const s of ['L', 'R']) { const [c, r] = Av.D.yeux[s], t = new THREE.Mesh(new THREE.TorusGeometry(r * 1.55, .032, 12, 44), nr); t.position.set(c[0] * 1.02 - h[0], c[1] - h[1] - .02, c[2] - h[2] + r * 1.56); g.add(t); const b = cyl(.03, 1.3, nr, g, Math.sign(c[0]) * .98, c[1] - h[1] + .06, c[2] - h[2] - .35); b.rotation.x = Math.PI / 2; } const p = cyl(.03, .12, nr, g, 0, Av.D.yeux.L[0][1] - h[1] + .06, Av.D.yeux.L[0][2] - h[2] + Av.D.yeux.L[1] * 1.62); p.rotation.z = Math.PI / 2; }
     av.sq.bones[I.head].add(g);
   }
 
@@ -131,7 +166,7 @@ const Scene3 = (() => {
       const m = av.mats; m.haut.color.set(te.top); m['lisere-haut'].color.set(te.top2); m.legging.color.set(te.leg); m['lisere-legging'].color.set(te.leg2); m.basket.color.set(te.shoe); m.logo.color.set(te.logo || te.top2);
     }
     const piece = !!o.piece, mir = piece && G.mir; props.mir = mir;
-    const q0 = mir ? miroir(G.q, F) : G.q, M = poser(q0, F, e, G.t); tenir(e, M, F);
+    const q0 = mir ? miroir(G.q, F) : G.q, M = poser(q0, F, e, G.t); tenir(e, M, F); mimer(G, e);
     if (piece && !ch) { ch = Piece.creer(); scene.add(ch.R); }
     sol.visible = !piece; if (ch) ch.R.visible = piece; const soir = piece && Scene3.soir(); if (ch) ch.heure(!!soir);
     feux.cle.intensity = piece ? (soir ? 1.25 : 2.3) : 2.1; feux.cle.color.set(soir ? '#FFDCC4' : '#FFE6D0'); feux.contre.intensity = piece ? (soir ? .7 : .9) : 1.7; feux.contre.color.set(soir ? '#FFB98A' : '#FFE6D2'); feux.ciel.intensity = piece ? (soir ? .3 : .3) : .35; R.toneMappingExposure = piece ? (soir ? .8 : .78) : .95;
@@ -163,7 +198,7 @@ class Guide3D {
   }
   stop() { cancelAnimationFrame(this.raf); }
   set(id) {
-    const e = this.e = { ...EXOS[id], ident: id }, F = this.face = e.v === 'f'; this.id = id; this.t = 0; this.reps = 0; this.phase = -1; this.neuf = true; this.az = this.o.az || 0; this.vn = 0; this.vt = 0; this.main = false; this.fondu = 0;
+    const e = this.e = { ...EXOS[id], ident: id }, F = this.face = e.v === 'f'; this.id = id; this.t = 0; this.reps = 0; this.phase = -1; this.neuf = true; this.vis = null; this.az = this.o.az || 0; this.vn = 0; this.vt = 0; this.main = false; this.fondu = 0;
     this.k = e.k.map(x => ({ p: pose(x, F), d: x.d ?? 1.5, w: x.w ?? .25, l: x.l || '' })); this.total = this.k.reduce((s, x) => s + x.d + x.w, 0);
     this.c.setAttribute('aria-label', 'Démonstration animée : ' + e.n);
     if (this.o.vb) { const [x, y, w, h] = this.o.vb.split(' ').map(Number); this.cadre = { x: x + w / 2, y: -y - h / 2, w, h }; }
@@ -180,7 +215,7 @@ class Guide3D {
   angle() { const V = this.vues(); if (!this.o.piece) return this.face ? { az: .26, el: .07 } : { az: (this.e.mur ? -104 : -58) * Math.PI / 180, el: .16 }; const a = V[(this.vn || 0) % V.length], u = this.t - (this.vt || 0); return { ...a, az: a.az + (this.o.fixeVue ? 0 : Math.sin(u * .22) * .07) }; }
   vue(n, main) { const V = this.vues(); if (main) this.main = true; if (this.c.width && !this.sansFondu && !this.pause && !doux) { const f = this.f ||= document.createElement('canvas'); f.width = this.c.width; f.height = this.c.height; f.getContext('2d').drawImage(this.c, 0, 0); this.fondu = 1; } this.vn = (n + V.length) % V.length; this.vt = this.t; this.az = 0; this.draw(); return V[this.vn].n; }
   draw() {
-    const [q, ph, bouge] = Guide.prototype.frame.call(this, this.t), r = Math.floor(this.t / this.total); this.q = q;
+    const [q, ph, bouge] = Guide.prototype.frame.call(this, this.t), r = Math.floor(this.t / this.total); this.q = q; this.ph3 = ph;
     if (r !== this.reps) { this.reps = r; this.o.onRep && this.o.onRep(r); }
     if (bouge && ph !== this.phase) { this.phase = ph; this.o.onPhase && this.o.onPhase(this.k[ph].l); }
     const w = this.c.clientWidth, h = this.c.clientHeight; if (!w || !h) return;

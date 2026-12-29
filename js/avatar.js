@@ -4,7 +4,8 @@ const Av = (() => {
   const oct = s => { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a.buffer; };
   const i16 = s => Float32Array.from(new Int16Array(oct(s)), v => v * D.echelle), u16 = s => new Uint16Array(oct(s));
   const creux = o => o && { i: u16(o.i), d: i16(o.d) };
-  const PC = D.pieces.map(p => ({ nom: p.nom, n: p.n, pos: i16(p.pos), t: u16(p.t), wi: new Uint8Array(oct(p.wi)), ww: new Uint8Array(oct(p.ww)), col: p.col && new Uint8Array(oct(p.col)), couv: p.couv && new Uint8Array(oct(p.couv)), uv: p.uv && new Float32Array(oct(p.uv)), m: p.m && Object.fromEntries(Object.entries(p.m).map(([k, v]) => [k, creux(v)])), poing: creux(p.poing), cligne: creux(p.cligne) }));
+  const PC = D.pieces.map(p => ({ nom: p.nom, n: p.n, pos: i16(p.pos), t: u16(p.t), wi: new Uint8Array(oct(p.wi)), ww: new Uint8Array(oct(p.ww)), col: p.col && new Uint8Array(oct(p.col)), couv: p.couv && new Uint8Array(oct(p.couv)), uv: p.uv && new Float32Array(oct(p.uv)), m: p.m && Object.fromEntries(Object.entries(p.m).map(([k, v]) => [k, creux(v)])), poing: creux(p.poing), cligne: creux(p.cligne), expr: p.expr && Object.fromEntries(Object.entries(p.expr).map(([k, v]) => [k, creux(v)])) }));
+  const EX = ['cligne', 'sourire', 'ouvre', 'souffle', 'serre', 'plisse', 'ecarquille', 'fronce', 'leve', 'triste'];      // déformations du visage
 
   /* ---------- Mesures (cm, kg) -> réglages du corps ---------- */
   const K = ['bust', 'waist', 'hips', 'thigh', 'upperarm'], borne = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -45,7 +46,8 @@ const Av = (() => {
       const O = this.o, phys = a => new THREE.MeshPhysicalMaterial(a), lin = c => new THREE.Color(c);
       const mats = {
         peau: phys({ vertexColors: true, roughness: .52, sheen: .55, sheenRoughness: .45, sheenColor: lin('#FF9A80'), clearcoat: .08, clearcoatRoughness: .5 }),
-        cils: phys({ color: '#0E0807', roughness: .6, side: THREE.DoubleSide }), sourcils: phys({ color: '#1E1310', roughness: .8, side: THREE.DoubleSide }),
+        cils: phys({ color: '#0E0807', roughness: .6, side: THREE.DoubleSide }), sourcils: phys({ color: '#33231C', roughness: .9, side: THREE.DoubleSide }),
+        dents: phys({ color: '#FFF8EE', roughness: .3 }),
         haut: phys({ color: O.haut, roughness: .78, sheen: .5, sheenRoughness: .6, sheenColor: lin('#ffffff').multiplyScalar(.25), side: THREE.DoubleSide }),
         legging: phys({ color: O.bas, roughness: .72, sheen: .6, sheenRoughness: .5, sheenColor: lin('#ffffff').multiplyScalar(.25), side: THREE.DoubleSide }),
         basket: phys({ color: O.basket, roughness: .6 }), semelle: phys({ color: O.semelle, roughness: .5 }),
@@ -61,13 +63,13 @@ const Av = (() => {
         g.setAttribute('skinIndex', new THREE.BufferAttribute(p.wi, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(p.ww, 4, true));
         if (p.col) { const c = new Float32Array(p.col.length), k = new THREE.Color(); for (let i = 0; i < c.length; i += 3) { k.setRGB(p.col[i] / 255, p.col[i + 1] / 255, p.col[i + 2] / 255, THREE.SRGBColorSpace); c[i] = k.r; c[i + 1] = k.g; c[i + 2] = k.b; } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); }
         if (p.uv) g.setAttribute('uv', new THREE.BufferAttribute(p.uv, 2));
-        if (p.cligne) { const d = new Float32Array(p.n * 3); p.cligne.i.forEach((v, j) => { for (let c = 0; c < 3; c++) d[v * 3 + c] = p.cligne.d[j * 3 + c]; }); g.morphAttributes.position = [new THREE.BufferAttribute(d, 3)]; g.morphTargetsRelative = true; }
+if (p.expr) { g.morphAttributes.position = EX.map(k => { const o = k === 'cligne' ? p.cligne : p.expr[k], d = new Float32Array(p.n * 3); if (o) o.i.forEach((v, j) => { for (let c = 0; c < 3; c++) d[v * 3 + c] = o.d[j * 3 + c]; }); return new THREE.BufferAttribute(d, 3); }); g.morphTargetsRelative = true; }
         const m = new THREE.SkinnedMesh(g, mats[p.nom.startsWith('cheveux') ? 'cheveux' : p.nom]); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.bind(this.sq, new THREE.Matrix4()); this.racine.add(m); return { p, m };
       });
       this.yeux = []; const ti = texIris(O.yeux);
       for (const s of ['L', 'R']) {
         const [c, r, pl] = D.yeux[s], g = new THREE.SphereGeometry(r, 40, 32); g.rotateY(-Math.PI / 2);
-        const uv = g.attributes.uv, ps = g.attributes.position; for (let i = 0; i < uv.count; i++) { const x = ps.getX(i) / r, y = ps.getY(i) / r, z = ps.getZ(i) / r, a = Math.acos(borne(z, -1, 1)) / 1.75; const n = Math.hypot(x, y) || 1; uv.setXY(i, .5 + x / n * a * .5, .5 + y / n * a * .5); }
+        const uv = g.attributes.uv, ps = g.attributes.position; for (let i = 0; i < uv.count; i++) { const x = ps.getX(i) / r, y = ps.getY(i) / r, z = ps.getZ(i) / r, a = Math.acos(borne(z, -1, 1)) / 1.28; const n = Math.hypot(x, y) || 1; uv.setXY(i, .5 + x / n * a * .5, .5 + y / n * a * .5); }
         const e = new THREE.Mesh(g, phys({ map: ti, roughness: .12, clearcoat: 1, clearcoatRoughness: .03 })); const h = D.joints[I.head]; e.scale.set(.985, 1.06, pl); e.position.set(c[0] - h[0], c[1] - h[1], c[2] - h[2] - .03); this.os[I.head].add(e); this.yeux.push(e);
       }
       this.poing = 0; this.corps(O.reglage); this.coiffer(O.cheveux); this.habiller(O.tenue);
@@ -94,12 +96,16 @@ const Av = (() => {
         const { p, m } = q; if (!m.visible || q.serie === this.serie) continue; q.serie = this.serie;
         const a = m.geometry.attributes.position.array; a.set(p.pos);
         const aj = (o, k) => { if (o && k) for (let j = 0; j < o.i.length; j++) { const v = o.i[j] * 3; a[v] += o.d[j * 3] * k; a[v + 1] += o.d[j * 3 + 1] * k; a[v + 2] += o.d[j * 3 + 2] * k; } };
-        if (p.m) for (const k in r) aj(p.m[k], r[k]); aj(p.poing, this.poing);
+        if (p.m) for (const k in r) aj(p.m[k], r[k]); aj(p.poing, this.poing); if (this.tasse && p.nom.startsWith('cheveux')) this.tasse(a);
         m.geometry.attributes.position.needsUpdate = true; const ix = m.geometry.index; if (p.couv) m.geometry.setIndex(q.plein ??= new THREE.BufferAttribute(p.t, 1)); m.geometry.computeVertexNormals(); m.geometry.setIndex(ix);
       }
     }
     repos() { this.os.forEach((b, i) => { const p = D.parents[i], j = this.J[i], q = p < 0 ? [0, 0, 0] : this.J[p]; b.position.set(j[0] - q[0], j[1] - q[1], j[2] - q[2]); b.quaternion.identity(); }); this.racine.updateMatrixWorld(true); }
-    cligner(k) { for (const { p, m } of this.pcs) if (p.cligne) m.morphTargetInfluences[0] = k * 1.3; }
+    /* e = { sourire: 0..1, fronce: 0..1, … } ; ferme = paupières baissées 0..1 */
+    visage(e, ferme = 0) { for (const { p, m } of this.pcs) if (p.expr) { if (p.nom === 'dents') m.visible = (e.ouvre || 0) + (e.souffle || 0) * .4 > .05; EX.forEach((k, i) => { m.morphTargetInfluences[i] = i ? e[k] || 0 : ferme; }); } }
+    coiffeSous(f) { this.tasse = f; for (const q of this.pcs) if (q.p.nom.startsWith('cheveux')) q.serie = -1; this.former(); }      // cheveux aplatis sous un couvre-chef
+    regard(x, y) { for (const e of this.yeux) e.rotation.set(-y, x, 0); }      // radians : x vers sa gauche, y vers le haut
+    cligner(k) { this.visage({}, k * 1.25); }
   }
   function eclairage(scene, rendu) {
     const env = new THREE.Scene(); env.background = new THREE.Color('#b3a598');

@@ -264,7 +264,9 @@ function cadre(b, scene, corps) {
   const f = $('.jeu'), k = $('.jbas'), m = () => f.style.setProperty('--b', k.offsetHeight + 10 + 'px'); m(); if (window.ResizeObserver) new ResizeObserver(m).observe(k); f.style.setProperty('--h', '116px');
   $('#q').onclick = () => { toast('Séance gardée en mémoire'); sauver(); quitter(); }; $('#mus').onclick = sons;
 }
-const scene3 = (id, o = {}) => chambre($('#p'), id, { auto: 1, marge: () => { const k = document.querySelector('.jbas'), l = innerWidth >= 900 && innerHeight >= 600; return l ? { h: 118, b: 24, d: 430 } : { h: 116, b: (k?.offsetHeight || 300) + 14 }; }, ...o });
+/* Où en est l’effort : le visage du guide s’en sert */
+const effort = () => { if (!jeu) return {}; if (jeu.ph === 'repos') return { repos: 1, depuis: jeu.fin ? jeu.tot - (jeu.fin - Date.now()) / 1000 : 9 }; const b = S.cur?.blocs[S.cur.i]; return { fatigue: !b ? 0 : b.s ? (jeu.fin ? 1 - (jeu.fin - Date.now()) / 1000 / jeu.tot : 0) : (jeu.g?.reps || 0) / (b.r || 10) }; };
+const scene3 = (id, o = {}) => chambre($('#p'), id, { auto: 1, humeur: effort, marge: () => { const k = document.querySelector('.jbas'), l = innerWidth >= 900 && innerHeight >= 600; return l ? { h: 118, b: 24, d: 430 } : { h: 116, b: (k?.offsetHeight || 300) + 14 }; }, ...o });
 function sons() {
   ouvrirDlg(`<div style="padding-right:52px"><h2>Musique et sons</h2><p class="soft" style="margin-top:6px">Lance ta playlist, puis reviens ici. Cairn ne met rien en pause de son côté.</p></div>
   <a class="btn" href="https://music.apple.com/" target="_blank" rel="noopener">${ic('musique')}Ouvrir Apple Music</a>
