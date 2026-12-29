@@ -1,0 +1,509 @@
+/* Interface. L'état S est la mémoire : gardé sur l'appareil et, dans Claude, synchronisé avec le compte. */
+const dlg = document.querySelector('#dlg'), $ = s => (dlg.open && dlg.querySelector(s)) || document.querySelector(s), app = $('#app'), nav = $('#nav');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const euro = n => n.toFixed(2).replace('.', ',') + ' €';
+const calme = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const CLE = 'cairn.v1';
+let S = etatNeuf(), vue = 'auj', jeu = null;
+
+/* ---------- Mémoire ---------- */
+try { const x = JSON.parse(localStorage.getItem(CLE)); if (x && x.v) S = { ...S, ...x }; } catch {}
+/* etatN : où en est la copie sur le compte. local (hors de Claude), attente, ok, non (pas de compte joignable), erreur (écriture refusée ou réseau) */
+let nuage = null, attente = 0, enCours = false, encore = false, essais = 0, etatN = window.claude?.use ? 'attente' : 'local';
+const disque = (() => { try { localStorage.setItem(CLE + '.t', '1'); localStorage.removeItem(CLE + '.t'); return true; } catch { return false; } })();
+function noter(e) { etatN = e; majSauve(); }
+function sauver() {
+  S.maj = Date.now();
+  try { localStorage.setItem(CLE, JSON.stringify(S)); } catch {}
+  clearTimeout(attente); attente = setTimeout(envoyer, 500);
+}
+async function envoyer() {
+  clearTimeout(attente); if (!nuage) return; if (enCours) { encore = true; return; }
+  enCours = true; let ok = false; try { await nuage.set({ maj: S.maj, j: JSON.stringify(S) }); ok = true; essais = 0; noter('ok'); } catch { noter('erreur'); } enCours = false;
+  if (!ok) { if (essais++ < 6) attente = setTimeout(envoyer, 1500 * 2 ** essais); } else if (encore) { encore = false; envoyer(); }
+}
+/* Ce que la personne voit : jamais de perte silencieuse */
+const sauveHtml = () => etatN === 'local' ? (disque ? '' : 'Ce navigateur bloque l’enregistrement. Copie ton code de sauvegarde avant de fermer.')
+  : etatN === 'ok' ? '' : etatN === 'attente' ? 'Connexion à ta sauvegarde…' : etatN === 'non' ? 'Ta progression n’est pas enregistrée. Connecte-toi à Claude dans ce navigateur, puis rouvre Cairn.' : 'La dernière modification n’est pas encore enregistrée. Je réessaie.';
+function majSauve() {
+  document.querySelectorAll('[data-sauve]').forEach(e => { const t = sauveHtml(), grave = t && etatN !== 'attente'; e.hidden = !t; e.className = grave ? 'ado' : 'soft petit'; e.innerHTML = t ? `<p>${t}</p>${grave && S.profil ? `<button class="btn b2" style="background:#fff;color:#3A2C24">${ic('copie')}Copier mon code de sauvegarde</button>` : ''}` : ''; const b = e.querySelector('button'); if (b) b.onclick = copierCode; });
+  document.querySelectorAll('[data-ou]').forEach(e => e.textContent = etatN === 'ok' ? 'Ta progression est enregistrée sur ton compte Claude.' : etatN === 'local' ? 'Ta progression est gardée sur cet appareil.' : 'Ta progression n’est pas encore enregistrée sur ton compte Claude.');
+}
+const code = () => btoa(unescape(encodeURIComponent(JSON.stringify(S))));
+async function copierCode() { try { await navigator.clipboard.writeText(code()); toast('Code copié. Colle-le dans tes Notes.'); } catch { ouvrirDlg(`<h2 style="padding-right:52px">Ton code de sauvegarde</h2><p>Sélectionne tout et garde-le dans tes Notes.</p><textarea rows="6" readonly>${code()}</textarea>`, () => $('textarea').select()); } }
+const prefere = (a, b) => {                       // a = ici, b = compte
+  if (!b || !b.v) return a; if (!a.profil && !b.profil) return (a.maj || 0) >= (b.maj || 0) ? a : b; if (!a.profil) return (a.raz || 0) > (b.maj || 0) ? a : b;
+  if ((a.raz || 0) > (b.maj || 0)) return a; if ((b.raz || 0) > (a.maj || 0)) return b;
+  if (a.hist.length !== b.hist.length) { const g = a.hist.length > b.hist.length ? a : b, o = g === a ? b : a; const D = {}; [...(o.mes || []), ...(g.mes || [])].forEach(m => D[m.d] = m); return { ...g, mes: Object.values(D), taille: g.taille || o.taille }; }
+  return (a.maj || 0) >= (b.maj || 0) ? a : b;
+};
+function fusion(s) {
+  if (s.exists && !jeu) { const r = JSON.parse(s.data().j), g = prefere(S, r); if (g !== S && g.maj !== S.maj) { S = { ...etatNeuf(), ...g }; try { localStorage.setItem(CLE, JSON.stringify(S)); } catch {} if (dlg.open) dlg.close(); ouvrir(); } else if (S.maj > r.maj) setTimeout(envoyer, 50); }
+  else if (!s.exists && S.maj) setTimeout(envoyer, 50);
+}
+/* Première lecture : on attend la réponse confirmée du compte (une copie locale périmée ne compte pas) */
+const confirme = ref => new Promise((ok, ko) => { let fin = false, stop; stop = ref.onSnapshot(s => { if (fin || s.metadata?.fromCache) return; fin = true; ok(s); setTimeout(() => stop?.(), 0); }, ko); });
+let ref = null, liaison = false;
+async function relier() {
+  if (nuage || liaison || !window.claude?.use) return; liaison = true;
+  const T = setTimeout(() => { if (!nuage) noter('non'); }, 12000);
+  try {
+    const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]), id = db && user && await user.id();
+    if (!id) noter('non'); else { ref = db.doc(`data/users/${id}/cairn`); const s = await confirme(ref); nuage = ref; noter('ok'); fusion(s); }
+  } catch { noter('non'); }
+  clearTimeout(T); liaison = false;
+}
+relier(); if (!window.claude?.use) navigator.storage?.persist?.().catch(() => {});
+addEventListener('pagehide', envoyer); addEventListener('online', () => { essais = 0; relier(); envoyer(); });
+document.addEventListener('visibilitychange', async () => { if (document.hidden) return envoyer(); if (!nuage) return relier(); try { const s = await ref.get(); if (!s.metadata?.fromCache) fusion(s); } catch {} });
+
+/* ---------- Petits outils ---------- */
+const toast = t => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 2600); };
+/* Bips et musique : sur iPhone, un son de page peut couper Apple Music. On se déclare comme son d'accompagnement, et si ça ne suffit pas
+   sur cet appareil, le test de la feuille « Musique et sons » essaie les autres façons de faire et garde celle qui marche. */
+const MIX = ['ambient', 'transient', 'auto'];
+const mixer = () => { try { if (navigator.audioSession) navigator.audioSession.type = MIX[S.regl.mix || 0] || 'ambient'; } catch {} }; mixer();
+let actx; const son = (f = 660, d = .12, q = 0) => { if (!S.regl.son) return; try { if (!actx) mixer(); actx ??= new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + q; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.25, t + .015); g.gain.exponentialRampToValueAtTime(.0001, t + d); o.connect(g).connect(actx.destination); o.start(t); o.stop(t + d + .05); } catch {} };
+const dire = t => { if (!S.regl.voix) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'fr-FR'; speechSynthesis.speak(u); } catch {} };
+const teinte = k => { const t = k[0] === 't' && TENUES[k.slice(2)]; return t ? `<i aria-hidden="true" style="flex:none;width:28px;height:28px;border-radius:50%;box-shadow:inset 0 0 0 1px #0002;background:linear-gradient(${t.top} 50%,${t.leg} 50%)"></i>` : ''; };
+const look = () => ({ look: S.profil?.guide || S.quiz.guide || 'moi', tenue: S.regl.tenue, acc: S.regl.acc });
+const G = (box, ex, o = {}) => new Perso(box, { ...look(), ex, ...o });
+/* La chambre 3D autour du guide, avec le bouton qui change l'angle de vue */
+const chambre = (box, ex, o = {}) => {
+  const g = G(box, ex, { piece: 1, ...o }); if (look().look !== 'moi') return g;
+  const b = document.createElement('button'); b.className = 'rond cam'; b.setAttribute('aria-label', 'Changer l’angle de vue'); b.innerHTML = ic('angle'); b.onclick = () => { const n = g.tourne(); if (n) toast(n); }; box.parentNode.append(b); return g;
+};
+const compter = () => { if (calme) return; app.querySelectorAll('[data-cpt]').forEach(e => { const v = +e.dataset.cpt, d = +(e.dataset.dec || 0), t0 = performance.now(), f = x => x.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d }), T = e.firstChild; if (!v || !T) return; const pas = t => { const u = Math.min(1, Math.max(0, (t - t0) / 800)); T.data = f(u < 1 ? v * (1 - 2 ** (-10 * u)) : v); if (u < 1 && e.isConnected) requestAnimationFrame(pas); }; requestAnimationFrame(pas); }); };
+if (matchMedia('(hover:hover)').matches) document.addEventListener('pointermove', e => { const t = e.target.closest?.('.tu'); if (t) { const r = t.getBoundingClientRect(); t.style.setProperty('--mx', e.clientX - r.left + 'px'); t.style.setProperty('--my', e.clientY - r.top + 'px'); } }, { passive: true });
+const etape = () => S.hist.length, campDe = n => Math.floor(n / 6) % 6, exped = n => Math.floor(n / NB);
+const altitude = n => 600 + Math.round((n % NB || (n ? NB : 0)) * 4200 / NB);
+const nomEtape = n => CAMPS[campDe(n)].e[n % 6];
+const zone = n => { const c = CAMPS[campDe(n)]; document.body.style.setProperty('--z', c.c); document.body.style.setProperty('--zl', c.cl); };
+const cetteSemaine = () => { const l = +lundi(); return S.hist.filter(h => h.t >= l).length; };
+const dose = b => (b.n > 1 ? b.n + ' × ' : '') + (b.s ? b.s + ' s' : b.r + ' reps') + (EXOS[b.id].uni ? ' par côté' : '');
+function ouvrirDlg(h, apres) { dlg.innerHTML = `<div class="pile"><div class="ligne" style="justify-content:flex-end;margin-bottom:-56px;pointer-events:none"><button class="rond d" data-x style="pointer-events:auto;z-index:2" aria-label="Fermer">${ic('croix')}</button></div>${h}</div>`; dlg.querySelector('[data-x]').onclick = () => dlg.close(); if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; apres && apres(); }
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+dlg.addEventListener('close', () => dlg.replaceChildren());
+
+/* ---------- Test de départ ---------- */
+function accueil() {
+  nav.hidden = true; zone(0);
+  app.innerHTML = `<section class="quiz"><div class="piece"><div id="p" class="p3"></div></div>
+  <div class="qbas"><h1>Une montagne, une étape à la fois.</h1><p>Le sport n’a jamais tenu ? On change de méthode : des séances courtes à la maison, un guide qui te montre chaque geste, et une pierre posée à chaque étape.</p>
+  <div data-sauve></div><button class="btn w" id="go">${S.qi > 0 ? 'Reprendre le test' : 'Faire le test, 3 minutes'}</button>
+  <button class="btn b2 w" id="imp">J’ai déjà un code de sauvegarde</button></div></section>`; majSauve();
+  chambre($('#p'), 'salut', { marge: { h: 24, b: 44 }, auto: 1, angles: [0, 1, 2] }); $('#go').onclick = () => { S.qi = Math.max(0, S.qi); question(); }; $('#imp').onclick = importer;
+}
+function question() {
+  const i = S.qi, x = QUIZ[i], v = S.quiz[x.id]; nav.hidden = true; zone(Math.floor(i / QUIZ.length * 6) * 6);
+  let c = '';
+  if (x.t === 'texte') c = `<input type="text" id="nom" maxlength="24" autocomplete="given-name" placeholder="${x.ph}" value="${esc(v || '')}" aria-label="${x.ph}">`;
+  else if (x.t === 'guide') c = `<div class="guides">${Object.keys(LOOKS).map(k => `<button data-v="${k}" aria-pressed="${v === k}"><div></div>${LOOKS[k].nom}</button>`).join('')}</div>`;
+  else if (x.t === 'poids') c = `<label class="pile" style="gap:2px"><b class="gros" style="font-size:44px"><span id="kgv">${v || 65}</span> kg</b><input type="range" id="kg" min="40" max="160" value="${v || 65}" aria-label="Poids en kilos"></label>`;
+  else c = `<div class="choix ${x.o.length > 4 ? 'deux' : ''}">${x.o.map(o => `<button data-v="${o[0]}" aria-pressed="${x.multi ? (v || []).includes(o[0]) : v === o[0]}">${o[1]}${ic('ok')}</button>`).join('')}</div>`;
+  app.innerHTML = `<section class="quiz"><div class="piece"><div class="qhaut"><button class="rond" id="ret" aria-label="Question précédente">${ic('retour')}</button><div class="barres" role="img" aria-label="Question ${i + 1} sur ${QUIZ.length}">${QUIZ.map((_, k) => `<i class="${k < i ? 'f' : k === i ? 'c' : ''}"></i>`).join('')}</div><b>${i + 1}/${QUIZ.length}</b></div><div id="p" class="p3"></div></div>
+    <div class="qbas"><div class="pile" style="gap:6px"><h1>${x.q}</h1>${x.d ? `<p class="soft">${x.d}</p>` : ''}</div>
+    ${x.chrono ? `<button class="btn b2" id="chr">${ic('horloge')}<span>Lancer 30 secondes</span></button>` : ''}${c}
+    ${x.multi || x.t ? `<button class="btn w" id="ok">Continuer</button>` : ''}${x.t === 'poids' ? `<button class="btn b2 w" id="sans">Je préfère ne pas le dire</button>` : ''}</div></section>`;
+  const g = chambre($('#p'), v && x.id === 'pompe' ? (x.o.find(o => o[0] === v)[2] || x.ex) : x.ex, { marge: { h: 66, b: 44 } });
+  const suite = () => { son(520 + i * 18, .09); if (i + 1 < QUIZ.length) { S.qi = i + 1; sauver(); question(); app.scrollTo?.(0, 0); scrollTo(0, 0); } else { S.qi = QUIZ.length; const ancien = S.profil; S.profil = creerProfil(S.quiz); if (S.quiz.kg && S.profil.age !== 'ado' && releves().filter(m => m.kg).pop()?.kg !== S.quiz.kg) { const j = jourCle(); S.mes = S.mes.filter(m => m.d !== j).concat({ ...S.mes.find(m => m.d === j), d: j, kg: S.quiz.kg }); } majCorps(); S.niv = { ...S.profil.niv }; if (ancien) S.cur = null; S.courses = {}; sauver(); bilan(); } };
+  $('#ret').onclick = () => { if (i) { S.qi--; question(); } else if (S.profil) { S.qi = QUIZ.length; ouvrir(); } else accueil(); };
+  if (x.t === 'texte') { const n = $('#nom'); const ok = () => { S.quiz.nom = n.value.trim(); suite(); }; $('#ok').onclick = ok; n.onkeydown = e => { if (e.key === 'Enter') ok(); }; return; }
+  if (x.t === 'poids') { $('#kg').oninput = e => $('#kgv').textContent = e.target.value; $('#ok').onclick = () => { S.quiz.kg = +$('#kg').value; suite(); }; $('#sans').onclick = () => { S.quiz.kg = null; suite(); }; return; }
+  if (x.t === 'guide') app.querySelectorAll('.guides button').forEach(b => new Perso(b.firstChild, { look: b.dataset.v, tenue: b.dataset.v === 'moi' ? 'nuit' : 'corail', cheveux: 'attache', ex: 'repos', vb: '-60 -206 120 214' }));
+  if (x.chrono) $('#chr').onclick = () => { let n = 30; const s = $('#chr span'); $('#chr').disabled = true; son(880, .2); const t = setInterval(() => { if (!s.isConnected) return clearInterval(t); n--; s.textContent = n > 0 ? n + ' secondes' : 'Stop ! Choisis ta réponse'; if (n <= 0) { clearInterval(t); son(880, .4); } }, 1000); };
+  app.querySelectorAll('[data-v]').forEach(b => b.onclick = () => {
+    const k = b.dataset.v;
+    if (x.multi) {
+      let l = S.quiz[x.id] || []; if (k === x.vide) l = l.includes(k) ? [] : [k]; else { l = l.filter(y => y !== x.vide); l = l.includes(k) ? l.filter(y => y !== k) : [...l, k]; }
+      S.quiz[x.id] = l; sauver(); app.querySelectorAll('[data-v]').forEach(z => z.setAttribute('aria-pressed', l.includes(z.dataset.v)));
+    } else { S.quiz[x.id] = k; app.querySelectorAll('[data-v]').forEach(z => z.setAttribute('aria-pressed', z === b)); if (x.t !== 'guide') { const o = x.o.find(o => o[0] === k); if (o[2]) g.set(o[2]); setTimeout(suite, o[2] ? 900 : 260); app.querySelectorAll('[data-v]').forEach(z => z.disabled = true); } }
+  });
+  if ($('#ok')) $('#ok').onclick = () => { if (x.t === 'guide' && !S.quiz.guide) S.quiz.guide = 'moi'; if (x.multi && !(S.quiz[x.id] || []).length) S.quiz[x.id] = x.vide ? [x.vide] : []; suite(); };
+}
+const MOMENT = { reveil: ['le réveil', 7, 21], midi: ['le début de la pause de midi', 12, 11], cours: ['le retour des cours ou du travail', 17, 41], soir: ['le début de soirée', 19, 11] };
+function bilan() {
+  const p = S.profil; zone(0); nav.hidden = true;
+  const B = seance(0, S), L = [];
+  L.push(['horloge', `${p.jours} séances de ${p.duree} minutes environ`, `La première dure ${duree(B, S)} minutes. Elle est facile exprès.`]);
+  L.push(['cale', `Juste après ${MOMENT[p.ancre]?.[0] || 'un moment fixe'}`, 'Accrocher la séance à un moment existant aide à ne pas l’oublier.']);
+  if (p.zones.length) L.push(['coeur', `Zones ménagées : ${p.zones.map(z => ({ genoux: 'genoux', dos: 'bas du dos', epaules: 'épaules', poignets: 'poignets' }[z])).join(', ')}`, 'Les mouvements concernés sont remplacés partout dans le programme.']);
+  const F = { temps: ['eclair', 'Contre le manque de temps', 'Chaque étape existe en version 5 minutes, et elle compte autant.'], ennui: ['melange', 'Contre l’ennui', 'Trois séances en alternance, de nouveaux gestes en montant, un décor qui change.'], dur: ['feuille', 'Contre le « trop dur, trop vite »', 'Un bouton « Plus facile » sur chaque mouvement, et ton ressenti règle la suite.'], resultats: ['progres', 'Pour voir tes résultats', 'Un même mini-test toutes les six étapes mesure ta progression.'], rate: ['refaire', 'Après une absence', 'Rien à perdre : tu reprends où tu en étais, en plus léger.'], douleur: ['coeur', 'Contre les douleurs', 'On garde toujours 1 à 3 répétitions en réserve.'] };
+  p.freins.slice(0, 3).forEach(f => L.push(F[f]));
+  L.push(['cuisine', `Des recettes pour ${p.budget} € de courses`, `${recettesOk(p).R.length} recettes correspondent à tes choix.`]);
+  const garde = p.sante.length || p.age === 'ado';
+  app.innerHTML = `<div class="page"><header class="tete"><p class="soft">${p.nom ? esc(p.nom) + ', ton profil' : 'Ton profil'}</p><h1>${p.archi[0]}</h1><p style="max-width:44ch">${p.archi[1]}</p></header>
+  <div class="bento" style="margin-bottom:14px"><div class="tu x2 v2 podium" style="min-height:360px"><div class="piece"><div id="p" class="p3"></div></div></div>${L.map((l, i) => `<div class="tu ${['petrole', '', 'moutarde', ''][i] ?? ''} ${i > 1 || L.length === 1 ? 'x2' : ''}">${ic(l[0])}<div class="bas"><h3>${l[1]}</h3><p class="soft petit" style="margin-top:5px">${l[2]}</p></div></div>`).join('')}</div><div class="pile">
+  ${p.sante.length ? `<div class="ado"><h3>Avant de commencer</h3><p>Avec ce que tu as signalé, demande l’avis d’un médecin avant la première séance.${p.sante.includes('malaise') ? ' Une douleur dans la poitrine, là, maintenant ? Appelle le 15 ou le 112.' : ''}${p.sante.includes('enceinte') ? ' Certains gestes, sur le dos ou au sol, peuvent ne pas convenir pendant une grossesse.' : ''}</p><label class="coche"><input type="checkbox" id="med"> Un professionnel de santé m’a donné son accord</label></div>` : ''}
+  ${p.age === 'ado' ? '<div class="note"><p>Tu as moins de 18 ans : on travaille la technique, avec des charges légères. Parles-en à un parent ou à ton prof de sport.</p></div>' : ''}
+  <div data-sauve></div><button class="btn w" id="go">Commencer</button>${p.sante.length ? '<p class="petit soft">Tu peux déjà explorer l’appli, les recettes et les habitudes. Les séances s’ouvrent une fois la case cochée.</p>' : ''}</div></div>`;
+  chambre($('#p'), 'victoire', { marge: { h: 30, b: 16 } }); majSauve(); if ($('#med')) { $('#med').checked = !!S.accord; $('#med').onchange = e => { S.accord = e.target.checked; sauver(); }; }
+  $('#go').onclick = () => { vue = 'auj'; sauver(); ouvrir(); };
+}
+
+/* ---------- La montagne ---------- */
+const W = 390, PAS = 112, HAUT = NB * PAS + 420;
+const px = i => 195 + Math.sin(i * .95 + .4) * 104, py = i => HAUT - 330 - i * PAS;
+const al = n => { const x = Math.sin(n * 127.1) * 43758.5; return x - Math.floor(x); };
+function relief(y, a, seed, coul, pointu) {        // silhouette pleine, plus large que l'écran
+  let d = `M-900 ${y + 1500}`; const p = pointu ? 70 : 130; let x = -900, k = 0;
+  d += `L-900 ${y}`; while (x < 1300) { const h = y - a * al(seed + k), n = x + p * (.7 + al(seed + k + 50) * .7); d += pointu ? `L${n.toFixed()} ${h.toFixed()}` : `Q${((x + n) / 2).toFixed()} ${(h - a * .5).toFixed()} ${n.toFixed()} ${(y - a * .3 * al(seed + k + 9)).toFixed()}`; x = n; k++; }
+  return `<path d="${d}L1300 ${y + 1500}Z" fill="${coul}"/>`;
+}
+const sapin = (x, y, s, c, c2) => `<g transform="translate(${x} ${y}) scale(${s})"><path d="M-3 0h6v10h-6z" fill="#8A6650"/><path d="M0-52L16-22H9L21 2H-21L-9-22H-16Z" fill="${c}"/><path d="M0-52L16-22H9L21 2H0Z" fill="${c2}"/></g>`;
+const roc = (x, y, s, c, c2) => `<g transform="translate(${x} ${y}) scale(${s})"><path d="M-26 0L-20-18L-4-28L16-22L26 0Z" fill="${c}"/><path d="M-4-28L16-22L26 0H4Z" fill="${c2}"/></g>`;
+const hutte = (x, y, ok) => `<g transform="translate(${x} ${y})"><path d="M-24 0V-26L0-46L24-26V0Z" fill="#B08A6E"/><path d="M0-46L24-26V0H0Z" fill="#94705A"/><path d="M-32-22L0-52L32-22L27-17L0-42L-27-17Z" fill="#A0614D"/><path d="M-7 0V-17H7V0Z" fill="${ok ? '#E9C79F' : '#5A4336'}"/><path d="M20-44V-74" stroke="#fff" stroke-width="3"/><path d="M20-74L40-67L20-60Z" fill="${ok ? '#E9C79F' : '#fff'}"/></g>`;
+let paysageCache;
+function paysage() {
+  if (paysageCache) return paysageCache;
+  let s = `<rect x="-900" y="0" width="2200" height="${HAUT}" fill="#6E5850"/>`;
+  for (let i = 0; i < 90; i++) s += `<circle cx="${(-700 + al(i) * 1800).toFixed()}" cy="${(al(i + 200) * 560).toFixed()}" r="${(1 + al(i + 300) * 1.8).toFixed(1)}" fill="#fff" opacity="${(.4 + al(i + 7) * .6).toFixed(2)}"/>`;
+  s += `<circle cx="318" cy="96" r="34" fill="#FBEBD3"/><circle cx="332" cy="87" r="30" fill="#6E5850"/>`;
+  for (let z = 5; z >= 0; z--) {
+    const c = CAMPS[z], b = HAUT - 330 - z * 6 * PAS + 60, h = b - 6 * PAS, pt = z > 2;
+    if (z < 5) s += relief(h - 30, 90, z * 31 + 5, c.c2, pt);
+    if (z === 5) s += `<path d="M-40 420L70 250L128 200L195 128L262 214L330 262L430 420Z" fill="#fff"/><path d="M195 128L262 214L330 262L430 420H240L214 300L226 230Z" fill="#EADFD2"/>`;
+    s += relief(z === 5 ? 330 : h + 20, z === 5 ? 150 : 70, z * 17 + 3, c.c, pt);
+    for (let i = 0; i < 13; i++) {
+      const bord = i % 2 ? 1 : 0, x = i < 7 ? (bord ? 318 + al(z * 40 + i) * 90 : -30 + al(z * 40 + i) * 90) : (bord ? 440 + al(z + i) * 420 : -480 + al(z + i) * 420), y = h + 90 + i % 7 * 88 + al(z * 9 + i) * 40, e = .8 + al(z * 3 + i) * .7;
+      if (z === 0) s += sapin(x, y, e * 1.25, '#7D8B66', '#6C7957');
+      else if (z === 1) s += i % 3 ? `<g transform="translate(${x} ${y})">${[[0, 0], [17, 9], [31, -5], [12, 24]].map(([q, w], k) => `<circle cx="${q}" cy="${w}" r="4.500" fill="${['#fff', '#E9C79F', '#D6A595', '#fff'][k]}"/>`).join('')}</g>` : sapin(x, y, e * .8, '#97A074', '#848D63');
+      else if (z === 2) s += i % 3 ? `<path d="M${x} ${y}q14-9 28 0t28 0t28 0" stroke="#EAF2F2" stroke-width="4" fill="none" stroke-linecap="round"/>` : roc(x, y, e, '#A9B4B0', '#929F9C');
+      else if (z === 3) s += roc(x, y, e * 1.4, '#BE9079', '#A97B66');
+      else if (z === 4) s += `<path d="M${x} ${y}l${20 * e} ${-50 * e}l${20 * e} ${50 * e}z" fill="#fff"/><path d="M${x + 20 * e} ${y - 50 * e}l${20 * e} ${50 * e}h${-16 * e}z" fill="#D9CDC1"/>`;
+      else if (i < 7) s += roc(x, y, e * 1.1, '#A08474', '#8C7162');
+    }
+  }
+  return paysageCache = s;
+}
+function trace(pos) {
+  const pts = []; for (let t = -1.2; t <= NB - 1 + .01; t += .1) pts.push([px(t), py(t), t]);
+  const tr = lim => 'M' + pts.filter(p => p[2] <= lim + .01).map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('L');
+  return `<path d="${tr(99)}" fill="none" stroke="#fff" stroke-width="15" stroke-linecap="round" opacity=".55" stroke-dasharray="1 26"/><path d="${tr(pos)}" fill="none" stroke="#E9C79F" stroke-width="11" stroke-linecap="round"/>`;
+}
+const mot = (n, cs, obj) => { const B = S.cur, j = S.hist.length ? Math.floor((Date.now() - S.hist.at(-1).t) / 864e5) : 0; return B ? `Séance en cours, bloc ${B.i + 1} sur ${B.blocs.length}` : j > 9 ? 'Te revoilà ! La séance a été allégée.' : n && jourCle(new Date(S.hist.at(-1).t)) === jourCle() ? 'Étape du jour posée. Repos bien mérité.' : cs >= obj ? 'Objectif de la semaine atteint. Le reste est du bonus.' : `${cs} sur ${obj} cette semaine`; };
+function montagne() {
+  const n = etape(), m = exped(n), pos = n % NB; zone(n); reprise(S);
+  let s = paysage() + trace(pos);
+  for (let z = 0; z < 6; z++) { const y = py(z * 6) + 74, d = px(z * 6) > 195; s += `<g transform="translate(${d ? 24 : 366} ${y - 92})"><text text-anchor="${d ? 'start' : 'end'}" font-size="27" font-weight="900" fill="#3A2C24">${CAMPS[z].n}</text><text y="20" text-anchor="${d ? 'start' : 'end'}" font-size="15" font-weight="600" fill="#3A2C24">${CAMPS[z].but}</text></g>`; }
+  for (let i = 0; i < NB; i++) {
+    const x = px(i), y = py(i), f = i < pos, c = i === pos, r = i % 6 === 5;
+    s += `<g class="pas" data-n="${i}" tabindex="0" role="button" aria-label="Étape ${m * NB + i + 1}, ${CAMPS[campDe(i)].e[i % 6]}${f ? ', terminée' : c ? ', la prochaine' : ''}">${r ? hutte(x + (x > 195 ? -66 : 66), y + 12, f) : ''}
+    <ellipse cx="${x}" cy="${y + 7}" rx="29" ry="25" fill="#5A4030" opacity=".25"/><ellipse class="rd" cx="${x}" cy="${y}" rx="28" ry="24" fill="${f ? '#E9C79F' : c ? '#A0614D' : '#fff'}" ${c ? 'stroke="#fff" stroke-width="5"' : ''}/>
+    ${f ? `<path d="M${x - 9} ${y}l7 7l12-13" fill="none" stroke="#3A2C24" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>` : `<text x="${x}" y="${y + 7}" text-anchor="middle" font-size="20" font-weight="800" fill="${c ? '#fff' : '#3A2C24'}">${m * NB + i + 1}</text>`}</g>`;
+  }
+  const B = S.cur || null, bloc = seance(n, S), t = duree(bloc, S), cs = cetteSemaine(), obj = S.profil.jours;
+  app.innerHTML = `<div class="alt"><span>${altitude(n).toLocaleString('fr-FR')} m</span>${m ? `<span>Expédition ${m + 1}</span>` : ''}</div>
+  <div class="mont"><svg class="carte" viewBox="0 0 ${W} ${HAUT}">${s}</svg><div class="ici" id="ici"></div></div>
+  <section class="panneau"><div class="ligne"><div class="g"><h2>${nomEtape(n)}</h2><p class="soft petit">${mot(n, cs, obj)}</p></div><div class="semaine" role="img" aria-label="${cs} séances sur ${obj} cette semaine">${Array.from({ length: obj }, (_, i) => `<i class="${i < cs ? 'f' : ''}"></i>`).join('')}</div></div>
+  <button class="btn w" id="go">${ic('play')}${B ? 'Reprendre la séance' : `Étape ${n + 1}, ${t} min`}</button></section>`;
+  app.querySelectorAll('.pas').forEach(g => { const f = () => detail(m * NB + +g.dataset.n); g.onclick = f; g.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); f(); } }; });
+  $('#go').onclick = () => B ? jouer() : detail(n);
+  const place = () => { const v = $('.carte'); if (!v) return; const r = v.clientWidth / W, o = v.getBoundingClientRect().left - v.parentNode.getBoundingClientRect().left; const i = $('#ici'); i.style.left = o + px(pos) * r - 75 + 'px'; i.style.top = py(pos) * r - 143 + 4 + 'px'; return py(pos) * r; };
+  const y = place(); G($('#ici'), 'repos'); window.onresize = place;
+  scrollTo(0, y - innerHeight * .46); setTimeout(() => scrollTo(0, place() - innerHeight * .46), 60);
+}
+function detail(n) {
+  const cur = etape(), c = CAMPS[campDe(n)], fait = n < cur, B = fait ? null : seance(n, S), libre = !S.profil.sante.length || S.accord;
+  const h = fait && S.hist[n];
+  ouvrirDlg(`<div style="padding-right:52px"><p class="soft">Étape ${n + 1}, ${c.n}</p><h1>${nomEtape(n)}</h1></div>
+  ${fait ? `<p>Posée le ${new Date(h.t).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}${h.c ? ', en version 5 minutes' : ''}. Ressenti : ${{ facile: 'facile', bien: 'juste bien', dur: 'trop dur' }[h.r]}.</p>`
+    : `<p>${n % 6 === 5 ? `Arrivée au refuge : un mini-test de 30 secondes, puis tu gagnes « ${c.gain} ».` : TIPS[n % TIPS.length]}</p>
+    ${n === cur ? (libre ? `<button class="btn w" id="go">${ic('play')}Commencer, ${duree(B, S)} min</button><button class="btn b2 w" id="mini">${ic('eclair')}Pas le temps ? Version 5 minutes</button>` : `<div class="ado"><p>Tu as signalé un point de santé. Coche la case quand un professionnel t’a donné son accord.</p><label class="coche"><input type="checkbox" id="med"> J’ai son accord</label></div>`) : `<p class="note">${n - cur === 1 ? 'C’est la prochaine, juste après celle-ci.' : `Encore ${n - cur} étapes avant d’y arriver.`} Le contenu s’ajustera à tes ressentis.</p>`}
+    <ul class="blocs">${B.map((b, i) => `${!i || B[i - 1].g !== b.g ? `<li style="padding-top:8px"><h3>${b.g}</h3></li>` : ''}<li><button data-e="${b.id}"><span class="vign"></span><span class="g"><b>${b.test ? 'Mini-test : assis-debout' : EXOS[b.id].n}</b><br><span class="soft petit">${dose(b)}</span></span></button></li>`).join('')}</ul>`}`, () => {
+    dlg.querySelectorAll('[data-e]').forEach(b => { G(b.firstChild, b.dataset.e, { fixe: 1 }); b.onclick = () => fiche(b.dataset.e, () => detail(n)); });
+    if ($('#go')) { $('#go').onclick = () => demarrer(n, false); $('#mini').onclick = () => demarrer(n, true); }
+    if ($('#med')) $('#med').onchange = () => { S.accord = true; sauver(); detail(n); };
+  });
+}
+function fiche(id, retour) {
+  const x = EXOS[id];
+  ouvrirDlg(`<div style="padding-right:52px"><h2>${x.n}</h2><p class="soft">${x.m}. Matériel : ${x.kit}.</p></div><div class="demo piece"><div class="p3" id="d"></div></div><ul class="conseils">${x.q.map(q => `<li>${ic('ok')}${q}</li>`).join('')}</ul><p class="note">${x.x}</p>${retour ? `<button class="btn b2" id="rt">${ic('retour')}Retour à la séance</button>` : ''}`, () => { chambre($('#d'), id, { auto: 1, marge: { h: 14, b: 14 } }); if (retour) $('#rt').onclick = retour; });
+}
+
+/* ---------- Aujourd'hui : tout ce qui compte, en une grille ---------- */
+function aujourdhui() {
+  const n = etape(), pos = n % NB, p = S.profil, z = campDe(n); zone(n); reprise(S);
+  const B = S.cur || null, t = duree(seance(n, S), S), cs = cetteSemaine(), obj = p.jours, k = jourCle(), h = S.hab[k] || {}, l = lundi();
+  const c = S.courses, ok = recettesOk(p); c.repas ??= 10; c.pdj ??= true; c.graine ??= 1; c.placard ??= {}; c.pris ??= {}; c.menu ??= composer(p, c.repas, c.pdj, c.graine, c.placard);
+  const M = c.menu.filter(m => ok.R.some(r => r.id === m.id)), plats = M.flatMap(m => Array(m.n).fill(m.id)), rec = RECETTES.find(r => r.id === plats[(new Date().getDay() + 6) % 7 % Math.max(1, plats.length)]) || ok.R[0];
+  let sem = 0; const J = Array.from({ length: 7 }, (_, i) => { const d = new Date(l); d.setDate(d.getDate() + i); const q = jourCle(d); sem += S.hab[q]?.marche || 0; return [q === k, S.hist.some(x => jourCle(new Date(x.t)) === q)]; });
+  const om = [60, 80, 100, 120, 140, 150][exped(n) ? 5 : z], pm = Math.min(1, sem / om), H = HABITS.slice(1, Math.min(6, (exped(n) ? 5 : z) + 2)), ado = p.age === 'ado', R = ado ? [] : releves().filter(r => r.kg), der = R[R.length - 1], v = R.map(r => r.kg), mi = Math.min(...v), ma = Math.max(...v);
+  app.innerHTML = `<div class="page"><header class="tete"><p class="soft">${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/ 1 /, ' 1er ').replace(/^./, x => x.toUpperCase())}</p><h1>${new Date().getHours() < 18 && new Date().getHours() > 4 ? 'Bonjour' : 'Bonsoir'}${p.nom ? ' ' + esc(p.nom) : ''}</h1></header><div data-sauve style="margin-bottom:11px"></div><div class="bento">
+  <section class="tu x2 v2 hero"><div class="piece"><div id="p" class="p3"></div></div><div class="carte"><div><h2>${nomEtape(n)}</h2><p class="soft petit" style="margin-top:3px">${mot(n, cs, obj)}</p></div><button class="btn w" id="go">${ic('play')}${B ? 'Reprendre la séance' : `Étape ${n + 1}, ${t} min`}</button></div></section>
+  <section class="tu"><p class="titre">Ta semaine</p><p class="num"><span data-cpt="${cs}">${cs}</span><small>sur ${obj}</small></p><div class="jours bas" role="img" aria-label="${cs} séances sur ${obj} cette semaine">${J.map((d, i) => `<span class="${d[0] ? 'auj' : ''} ${d[1] ? 'f' : ''}"><i></i>${'LMMJVSD'[i]}</span>`).join('')}</div></section>
+  <button class="tu v2 apercu" id="t-mont" aria-label="Voir le parcours, ${CAMPS[z].n}, ${altitude(n)} mètres"><svg viewBox="${px(pos) - 118} ${py(pos) - 210} 236 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${paysage()}${trace(pos)}${Array.from({ length: NB }, (_, i) => i > pos ? `<ellipse cx="${px(i)}" cy="${py(i)}" rx="17" ry="14" fill="#fff"/>` : '').join('')}<ellipse cx="${px(pos)}" cy="${py(pos)}" rx="26" ry="22" fill="#A0614D" stroke="#fff" stroke-width="6"/></svg><span class="etiq"><b style="font-size:21px;letter-spacing:-.03em">${altitude(n).toLocaleString('fr-FR')} m</b><br><span class="soft petit">${CAMPS[z].n}</span></span></button>
+  <button class="tu encre" id="t-mus"><span class="titre">Ta musique</span><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><b class="bas">Apple Music pendant la séance</b></button>
+  ${rec ? `<button class="tu x2 diner moutarde" id="t-rec">${plat(rec)}<span><span class="titre">Au menu ce soir</span><b style="display:block;font-size:20px;line-height:1.15;letter-spacing:-.02em;margin:4px 0 5px">${rec.n}</b><span class="soft petit">${rec.t} min, ${rec.prot} g de protéines</span></span></button>` : ''}
+  <section class="tu petrole"><p class="titre">Marche, 7 jours</p><svg class="anneau" viewBox="0 0 100 100" role="img" aria-label="${sem} minutes sur ${om}"><circle cx="50" cy="50" r="43" stroke="var(--piste)"/>${pm ? `<circle cx="50" cy="50" r="43" stroke="var(--jauge)" pathLength="100" stroke-dasharray="${pm * 100} 200" transform="rotate(-90 50 50)"/>` : ''}<text x="50" y="50">${sem}</text><text x="50" y="67" style="font-size:14px;font-weight:500;letter-spacing:0">sur ${om}</text></svg><button class="btn b2 bas" id="t-marche" style="background:#fff;color:#3A2C24">+10 min</button></section>
+  ${ado ? `<button class="tu" id="t-bib"><span class="titre">Mouvements</span><b class="num">${Object.values(EXOS).filter(e => !e.cache).length}</b><span class="bas">à découvrir avant de les faire</span></button>`
+    : `<button class="tu" id="t-corps"><span class="titre">Ton corps</span>${der ? `<span class="num"><span data-cpt="${der.kg}" data-dec="${der.kg % 1 ? 1 : 0}">${nb(der.kg)}</span><small>kg</small></span>${v.length > 1 ? `<svg class="bas" viewBox="-4 -4 128 52" aria-hidden="true" style="overflow:visible"><path d="M${v.map((y, i) => `${(i / (v.length - 1) * 120).toFixed(1)} ${(40 - (ma > mi ? (y - mi) / (ma - mi) : .5) * 36).toFixed(1)}`).join('L')}" fill="none" stroke="light-dark(#8A5A44,#D9A98A)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>` : '<span class="soft petit bas">Ajoute un relevé pour voir la courbe.</span>'}` : `${ic('plus')}<b class="bas">Entre une première mesure, ton avatar s’ajuste</b>`}</button>`}
+  <section class="tu x4"><div class="ligne"><h2 class="g">Habitudes</h2><button class="btn b2" id="t-hab">Tout voir</button></div><div class="coches">${H.map(x => `<button data-h="${x.id}" aria-pressed="${!!h[x.id]}"><span class="rd">${ic('ok')}</span>${x.n}</button>`).join('')}</div></section></div></div>`;
+  chambre($('#p'), 'repos', { auto: 1, angles: [0, 1, 2], marge: () => ({ h: 26, b: (document.querySelector('.hero .carte')?.offsetHeight || 150) + 14 }) });
+  const va = x => () => { vue = x; ouvrir(); }, re = () => { sauver(); const y = scrollY; aujourdhui(); scrollTo(0, y); };
+  $('#go').onclick = () => B ? jouer() : detail(n); $('#t-mont').onclick = va('mont'); $('#t-mus').onclick = sons; $('#t-hab').onclick = va('hab'); if (rec) $('#t-rec').onclick = () => recette(rec.id);
+  if ($('#t-corps')) $('#t-corps').onclick = () => { va('moi')(); if (!der) $('#mesurer')?.click(); }; if ($('#t-bib')) $('#t-bib').onclick = () => { va('moi')(); $('#biblio').click(); };
+  $('#t-marche').onclick = () => { const o = S.hab[k] || {}; S.hab[k] = { ...o, marche: (o.marche || 0) + 10 }; re(); toast('10 minutes ajoutées'); };
+  app.querySelectorAll('.coches [data-h]').forEach(b => b.onclick = () => { const o = S.hab[k] || {}, on = !o[b.dataset.h]; S.hab[k] = { ...o, [b.dataset.h]: on ? 1 : 0 }; b.setAttribute('aria-pressed', on); if (on) son(700, .08); sauver(); });
+}
+
+/* ---------- Séance ---------- */
+let eveil = null;
+const garderEcran = async on => { try { if (on) eveil = await navigator.wakeLock?.request('screen'); else { await eveil?.release(); eveil = null; } } catch {} };
+document.addEventListener('visibilitychange', () => { if (!document.hidden && jeu) garderEcran(true); });
+function demarrer(n, court) { const blocs = seance(n, S, court); S.cur = { n, court, blocs, i: 0, k: 0, cote: 0, min: duree(blocs, S) }; sauver(); jouer(); }
+function jouer() { if (dlg.open) dlg.close(); nav.hidden = true; son(1, .01); jeu = { ph: 'go', fin: 0, reste: 0, pause: false }; garderEcran(true); scrollTo(0, 0); bloc(); boucle(); }
+function quitter() { jeu = null; garderEcran(false); try { speechSynthesis.cancel(); } catch {} vue = 'auj'; ouvrir(); }
+let tic;
+function boucle() { clearInterval(tic); tic = setInterval(() => { if (!jeu) return clearInterval(tic); if (jeu.pause || !jeu.fin) return; const r = (jeu.fin - Date.now()) / 1000, a = Math.ceil(r); if (a !== jeu.aff) { jeu.aff = a; if (a <= 3 && a > 0) { son(620, .09); if (!calme) document.querySelector('#tps')?.animate([{ transform: 'scale(1.22)' }, { transform: 'none' }], { duration: 420, easing: 'ease-out' }); } const e = $('#tps'); if (e) e.textContent = Math.max(0, a); } const j = $('#jg'); if (j) j.style.transform = `scaleX(${Math.max(0, r / jeu.tot)})`; if (r <= 0) { jeu.fin = 0; const f = jeu.apres; son(920, .25); try { navigator.vibrate?.(180); } catch {} f(); eclat(); } }, 100); }
+const minuteur = (s, apres) => { jeu.tot = s; jeu.fin = Date.now() + s * 1000; jeu.apres = apres; jeu.aff = null; jeu.pause = false; };
+function cadre(b, scene, corps) {
+  const C = S.cur; zone(C.n);
+  app.innerHTML = `<section class="jeu"><div class="piece"><div id="p" class="p3"></div></div><div class="qhaut"><button class="rond" id="q" aria-label="Quitter, la séance reste en mémoire">${ic('croix')}</button><div class="barres" role="img" aria-label="Bloc ${C.i + 1} sur ${C.blocs.length}">${C.blocs.map((_, i) => `<i class="${i < C.i ? 'f' : i === C.i ? 'c' : ''}"></i>`).join('')}</div><button class="rond" id="mus" aria-label="Musique et sons">${ic('musique')}</button></div>
+  <p class="geste" id="geste">${scene}</p><div class="jbas">${corps}</div></section>`;
+  const f = $('.jeu'), k = $('.jbas'), m = () => f.style.setProperty('--b', k.offsetHeight + 10 + 'px'); m(); if (window.ResizeObserver) new ResizeObserver(m).observe(k); f.style.setProperty('--h', '116px');
+  $('#q').onclick = () => { toast('Séance gardée en mémoire'); sauver(); quitter(); }; $('#mus').onclick = sons;
+}
+const scene3 = (id, o = {}) => chambre($('#p'), id, { auto: 1, marge: () => { const k = document.querySelector('.jbas'), l = innerWidth >= 900 && innerHeight >= 600; return l ? { h: 118, b: 24, d: 430 } : { h: 116, b: (k?.offsetHeight || 300) + 14 }; }, ...o });
+function sons() {
+  ouvrirDlg(`<div style="padding-right:52px"><h2>Musique et sons</h2><p class="soft" style="margin-top:6px">Lance ta playlist, puis reviens ici. Cairn ne met rien en pause de son côté.</p></div>
+  <a class="btn" href="https://music.apple.com/" target="_blank" rel="noopener">${ic('musique')}Ouvrir Apple Music</a>
+  <div><label class="lien"><span class="g">Bips du minuteur<br><span class="soft petit" style="font-weight:400">Coupés, ils sont remplacés par un éclair sur les bords de l’écran.</span></span><input class="inter" type="checkbox" role="switch" id="sw-son" ${S.regl.son ? 'checked' : ''}></label>
+  <label class="lien" style="border-top:1px solid var(--line)"><span class="g">Voix du coach<br><span class="soft petit" style="font-weight:400">Elle annonce les mouvements. Ta musique peut baisser pendant qu’elle parle.</span></span><input class="inter" type="checkbox" role="switch" id="sw-vx" ${S.regl.voix ? 'checked' : ''}></label></div>
+  <div class="note" id="essai"></div>`, () => {
+    $('#sw-son').onchange = e => { S.regl.son = e.target.checked; sauver(); son(); etat(); }; $('#sw-vx').onchange = e => { S.regl.voix = e.target.checked; sauver(); if (S.regl.voix) dire('La voix est activée'); else try { speechSynthesis.cancel(); } catch {} };
+    const E = $('#essai'), trois = () => { [0, .5, 1].forEach(q => son(620, .09, q)); son(920, .25, 1.5); };
+    const jouerTest = () => { try { actx?.close(); } catch {} actx = null; S.regl.son = true; $('#sw-son').checked = true; mixer(); trois();
+      E.innerHTML = `<h3>Essai ${(S.regl.mix || 0) + 1} sur ${MIX.length} : ta musique joue toujours ?</h3><div class="ligne"><button class="btn b2 g" id="oui3">Oui, et j’entends les bips</button><button class="btn b2 g" id="non3">Non, elle s’arrête</button></div><button class="btn b2" id="muet3">Je n’entends aucun bip</button>`;
+      $('#oui3').onclick = () => { S.regl.mixOk = 1; sauver(); etat(); }; $('#muet3').onclick = () => { E.innerHTML = `<h3>Sors ton iPhone du mode silencieux</h3><p class="petit">Dans ce mode, il coupe les sons des pages web mais pas ta musique. Change-le avec le bouton sur le côté ou dans le centre de contrôle, puis réessaie.</p><button class="btn b2" id="tst">Réessayer</button>`; $('#tst').onclick = jouerTest; };
+      $('#non3').onclick = () => { const m = (S.regl.mix || 0) + 1; if (m < MIX.length) { S.regl.mix = m; E.innerHTML = `<h3>Relance ta musique, on essaie autrement</h3><p class="petit">Reviens ici quand elle joue.</p><button class="btn b2" id="tst">Essai suivant</button>`; $('#tst').onclick = jouerTest; } else { S.regl.mix = 0; S.regl.son = false; S.regl.mixOk = 0; $('#sw-son').checked = false; E.innerHTML = `<h3>Ton iPhone refuse le mélange</h3><p class="petit">J’ai coupé les bips pour protéger ta musique. L’éclair visuel les remplace pendant la séance.</p>`; } sauver(); }; };
+    const etat = () => { E.innerHTML = S.regl.mixOk && S.regl.son ? `<h3>Bips réglés</h3><p class="petit">Les bips passent par-dessus ta musique. Garde le mode silencieux désactivé pour les entendre.</p><button class="btn b2" id="tst">Refaire l’essai</button>` : `<h3>Tester avec ta musique</h3><p class="petit">Mets un morceau, puis lance quatre bips. Si la musique s’arrête, Cairn essaie une autre façon de les jouer et garde la bonne.</p><button class="btn b2" id="tst">${ic('son')}Lancer les bips</button>`; $('#tst').onclick = () => { if (!S.regl.mixOk) S.regl.mix = S.regl.mix || 0; jouerTest(); }; }; etat();
+  });
+}
+const eclat = () => { const j = $('.jeu'); if (!j || S.regl.son) return; j.classList.remove('eclat'); void j.offsetWidth; j.classList.add('eclat'); };
+function bloc() {                                  // un mouvement à faire
+  const C = S.cur, b = C.blocs[C.i]; if (!b) return bravo();
+  const x = EXOS[b.id], ech = b.p && !ECHELLES[b.p].tourne ? echelle(b.p, S.profil) : null, pos = ech ? ech.indexOf(b.id) : -1;
+  jeu.fin = 0; jeu.ph = 'go';
+  const info = b.test ? 'Compte tes levers, bras croisés' : [b.n > 1 ? `Série ${C.k + 1} sur ${b.n}` : b.g, x.uni ? (C.cote ? 'deuxième côté' : 'premier côté') : ''].filter(Boolean).join(', ');
+  cadre(b, '', `<div class="ligne" style="align-items:flex-end"><div class="g"><p class="soft">${info}</p><h2>${b.test ? 'Mini-test du refuge' : x.n}</h2></div><p class="gros">${b.s ? `<span id="tps">${b.s}</span><span style="font-size:22px"> s</span>` : `${b.r}<span style="font-size:22px"> reps</span>`}</p></div>
+    ${b.s ? '<div class="jauge"><i id="jg"></i></div>' : ''}
+    <div class="ligne">${b.s ? `<button class="btn g" id="act">${ic('play')}Démarrer</button>` : `<button class="btn g" id="act">${ic('ok')}Série finie</button>`}<button class="rond d" id="ps" aria-label="Passer ce mouvement">${ic('passer')}</button></div>
+    ${ech && ech.length > 1 ? `<div class="ligne">${pos > 0 ? `<button class="btn b2 g" data-d="-1">${ic('moins')}Plus facile</button>` : ''}${pos < ech.length - 1 ? `<button class="btn b2 g" data-d="1">${ic('plus')}Plus dur</button>` : ''}</div>` : ''}
+    <ul class="conseils">${x.q.map(q => `<li>${ic('ok')}${q}</li>`).join('')}</ul><p class="soft petit">${C.n < 3 && C.i === 0 ? 'Douleur dans la poitrine, vertige ou douleur vive : arrête-toi. ' : ''}${x.x}</p>`);
+  jeu.g = scene3(b.id, { onPhase: l => { const g = $('#geste'); if (g && l) g.textContent = l; }, onRep: r => { if (b.r && r && r <= b.r && jeu?.ph === 'go') { son(430, .05); } } }); jeu.g.mirror(C.cote);
+  if (calme) { $('#p').onclick = () => jeu.g.pause = !jeu.g.pause; }
+  if (!C.k && !C.cote) dire(`${x.n}. ${b.s ? b.s + ' secondes' : b.r + ' répétitions'}. ${x.q[0]}.`); else if (C.cote) dire('Change de côté');
+  const act = $('#act');
+  if (b.s) {
+    const lance = () => { minuteur(b.s, fait); act.innerHTML = ic('pause') + 'Pause'; act.onclick = () => { if (jeu.pause) { jeu.fin = Date.now() + jeu.reste; jeu.pause = false; act.innerHTML = ic('pause') + 'Pause'; jeu.g.pause = false; } else { jeu.reste = jeu.fin - Date.now(); jeu.pause = true; act.innerHTML = ic('play') + 'Reprendre'; jeu.g.pause = true; } }; };
+    act.onclick = () => { act.disabled = false; son(880, .2); lance(); };
+    if (C.cote) { act.innerHTML = 'Change de côté'; jeu.tot = 5; setTimeout(() => { if (jeu && act.isConnected && !jeu.fin) lance(); }, 4000); }
+  } else act.onclick = () => { son(780, .15); fait(); };
+  $('#ps').onclick = () => { jeu.fin = 0; C.i++; C.k = 0; C.cote = 0; sauver(); bloc(); };
+  app.querySelectorAll('[data-d]').forEach(z => z.onclick = () => { S.niv[b.p] = Math.max(0, pos + +z.dataset.d + (z.dataset.d < 0 ? .5 : 0)); const nv = choisir(b.p, S, C.n); C.blocs[C.i] = { ...nv, g: b.g, n: b.n }; C.cote = 0; sauver(); bloc(); toast(+z.dataset.d < 0 ? 'Version plus douce, retenue pour la suite' : 'Un cran au-dessus'); });
+  if (b.test) act.textContent = 'Lancer 30 secondes';
+}
+function fait() {
+  const C = S.cur, b = C.blocs[C.i], x = EXOS[b.id];
+  if (b.test) return resultat();
+  if (x.uni && !C.cote) { C.cote = 1; sauver(); return bloc(); }
+  C.cote = 0; C.k++; const change = C.k >= b.n; if (change) { C.i++; C.k = 0; } sauver();
+  const s = C.blocs[C.i]; if (!s) return bravo();
+  if (b.g === 'La montée') repos(s, !change); else pret(s);
+}
+function pret(s) { repos(s, false, 8); }
+function repos(s, meme, d = REPOS(S)) {
+  const x = EXOS[s.id], long = d > 10; jeu.ph = 'repos';
+  cadre(s, long ? 'Récupère' : 'On enchaîne', `<div class="ligne" style="align-items:flex-end"><div class="g"><p class="soft">${meme ? 'Série suivante' : 'Ensuite'}</p><h2>${s.test ? 'Mini-test du refuge' : x.n}</h2><p class="soft">${dose(s)}. Matériel : ${x.kit}.</p></div><p class="gros"><span id="tps">${d}</span><span style="font-size:22px"> s</span></p></div><div class="jauge"><i id="jg"></i></div><p>${long ? TIPS[(S.cur.n * 3 + S.cur.i + S.cur.k) % TIPS.length] : x.q[0]}</p>
+  <div class="ligne"><button class="btn g" id="act">C’est parti</button>${long ? `<button class="btn b2" id="p15">+15 s</button>` : ''}</div>`);
+  jeu.g = scene3(s.id); minuteur(d, bloc); if (long) dire('Repos. Ensuite, ' + x.n);
+  $('#act').onclick = () => { jeu.fin = 0; bloc(); }; if (long) $('#p15').onclick = () => { jeu.fin += 15000; jeu.tot += 15; };
+}
+function resultat() {
+  const C = S.cur; let v = S.tests.at(-1)?.v || 14;
+  cadre({}, 'Bien joué', `<h2>Combien de levers ?</h2><div class="ligne" style="justify-content:center;gap:26px"><button class="rond d" id="m" aria-label="Moins">${ic('moins')}</button><p class="gros" id="v">${v}</p><button class="rond d" id="pl" aria-label="Plus">${ic('plus')}</button></div><button class="btn w" id="act">Noter mon résultat</button>`);
+  scene3('repos'); const maj = d => { v = Math.max(0, Math.min(60, v + d)); $('#v').textContent = v; }; $('#m').onclick = () => maj(-1); $('#pl').onclick = () => maj(1);
+  $('#act').onclick = () => { const a = S.tests.at(-1); S.tests.push({ n: C.n, v, t: Date.now() }); C.i++; sauver(); if (a) toast(v > a.v ? `+${v - a.v} par rapport au dernier refuge` : 'Noté. Le corps a ses jours.'); C.blocs[C.i] ? pret(C.blocs[C.i]) : bravo(); };
+}
+function cairn(k, z, H = [], tombe) {
+  const c = CAMPS[z], l = [112, 94, 80, 64, 48, 32], h = [25, 23, 21, 20, 18, 17]; let y = 170, s = `<ellipse cx="75" cy="171" rx="66" ry="6" fill="#5A4030" opacity=".18"/>`;
+  for (let i = 0; i < 6; i++) { const w = l[i], q = h[i], x = 75 + (al(z * 7 + i) - .5) * 10; y -= q - 1; if (i >= k) { s += `<ellipse cx="${x}" cy="${y + q / 2}" rx="${w / 2}" ry="${q / 2}" fill="none" stroke="currentColor" opacity=".22" stroke-width="2" stroke-dasharray="4 5"/>`; continue; }
+    const f = H[i]?.re ? ['#E9C79F', '#CFA878'] : i % 2 ? [c.c, c.c2] : [c.c2, c.c], d = `M${x - w / 2} ${y + q * .6}Q${x - w / 2} ${y} ${x - w * .2} ${y}L${x + w * .25} ${y + 1}Q${x + w / 2} ${y + 2} ${x + w / 2} ${y + q * .62}Q${x + w * .45} ${y + q} ${x + w * .2} ${y + q}H${x - w * .25}Q${x - w / 2} ${y + q} ${x - w / 2} ${y + q * .6}Z`;
+    s += `<g class="${tombe && i === k - 1 ? 'tombe' : ''}"><path d="${d}" fill="${f[0]}"/><path d="M${x - w * .32} ${y + 5}Q${x - w * .1} ${y + 2} ${x + w * .12} ${y + 4}" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".45" fill="none"/></g>`; }
+  return `<svg viewBox="0 0 150 180" role="img" aria-label="Cairn de ${k} pierres sur 6">${s}</svg>`;
+}
+function bravo() {
+  const C = S.cur; jeu.fin = 0; clearInterval(tic); garderEcran(false); zone(C.n);
+  [523, 659, 784, 1047].forEach((f, i) => son(f, .22, i * .11)); dire('Bravo, étape terminée');
+  app.innerHTML = `<section class="fin"><div class="piece"><div id="p" class="p3"></div></div><div class="qbas">${cairn(C.n % 6 + 1, campDe(C.n), S.hist.slice(C.n - C.n % 6), true)}<h1>${C.n % 6 === 5 ? CAMPS[campDe(C.n)].e[5] + ' !' : 'Une pierre de plus.'}</h1><p>Étape ${C.n + 1} terminée, tu es à ${altitude(C.n + 1).toLocaleString('fr-FR')} m.</p><h3>C’était comment ?</h3>
+  <div class="ress"><button data-r="facile">Facile</button><button data-r="bien">Juste bien</button><button data-r="dur">Trop dur</button></div><p class="petit">Ta réponse règle la prochaine séance.</p></div></section>`;
+  chambre($('#p'), calme ? 'salut' : 'victoire', { auto: 1, angles: [0, 1, 2], marge: { h: 40, b: 50 } }); scrollTo(0, 0);
+  app.querySelectorAll('[data-r]').forEach(b => b.onclick = () => {
+    finir(S, b.dataset.r, C); const c = CAMPS[campDe(C.n)], ref = C.n % 6 === 5, re = S.hist.at(-1).re;
+    if (ref) { S.regl.tenue = c.ten; if (c.acc) S.regl.acc = c.acc; }
+    sauver(); jeu = null; if (ref || re) recompense(C.n, ref, re); else { toast({ facile: 'On monte d’un cran la prochaine fois', bien: 'Parfait, on continue comme ça', dur: 'Compris, la prochaine sera plus douce' }[b.dataset.r]); vue = 'mont'; ouvrir(); }
+  });
+}
+function recompense(n, ref, re) {
+  const c = CAMPS[campDe(n)], t = S.tests;
+  app.innerHTML = `<section class="fin"><div class="piece"><div id="p" class="p3"></div></div><div class="qbas"><h1>${n % NB === NB - 1 ? 'Tu es au sommet.' : ref ? `${c.gain} est à toi.` : 'Te revoilà.'}</h1><p style="max-width:40ch">${n % NB === NB - 1 ? 'Trente-six séances. Tu fais maintenant partie des gens qui font du sport. Une nouvelle expédition commence, en gardant ton niveau.' : ref ? `Prochain camp : ${CAMPS[campDe(n + 1)].n}. ${CAMPS[campDe(n + 1)].d}` : 'Revenir après une pause, c’est la partie la plus difficile. Ta pierre est dorée pour t’en souvenir.'}</p>${ref && t.length > 1 ? `<p><b>Mini-test : ${t[0].v} levers au premier refuge, ${t.at(-1).v} aujourd’hui.</b></p>` : ''}<button class="btn" id="go">Continuer</button></div></section>`;
+  chambre($('#p'), 'victoire', { auto: 1, angles: [0, 1, 2], marge: { h: 40, b: 50 } }); $('#go').onclick = () => { vue = 'mont'; ouvrir(); };
+}
+
+/* ---------- Cuisine ---------- */
+function plat(r) {                                 // assiette dessinée à partir des ingrédients
+  const C = { corail: '#F08A3C', verte: '#6B7A3A', riz: '#FFF8E6', pates: '#E9B95A', semoule: '#F2D37A', nouilles: '#F0C869', tortilla: '#EFCB8F', pois: '#E3B25C', rouge: '#9C2F2B', mais: '#FFD23F', tomate: '#E2452B', thon: '#D9A08F', sardine: '#8FA5B3', oeuf: '#FFFFFF', tofu: '#F7EBD3', poulet: '#E0A868', blanc: '#FFFFFF', carotte: '#F57B20', pdt: '#F1CF75', epinard: '#2F7D45', brocoli: '#3F9A4C', petits: '#6CBF4B', wok: '#5DA848' };
+  const k = Object.keys(r.i).filter(x => C[x]), g = al(r.n.length * 3.3); let s = `<circle cx="33" cy="33" r="32" fill="light-dark(#EADFD2,#1C1613)"/><circle cx="33" cy="33" r="30" fill="#fff"/><circle cx="33" cy="33" r="24" fill="${C[k[0]]}"/>`;
+  if (k[1]) s += `<path d="M33 33L33 9A24 24 0 0 1 ${33 + 24 * Math.sin(2.6)} ${33 - 24 * Math.cos(2.6)}Z" fill="${C[k[1]]}"/>`;
+  for (let i = 0; i < 9; i++) { const a = i * 2.4 + g * 6, d = 5 + i * 1.9, c = C[k[2 + i % Math.max(1, k.length - 2)]] || C[k[0]]; s += `<circle cx="${33 + d * Math.cos(a)}" cy="${33 + d * Math.sin(a)}" r="3.600" fill="${c}"/>`; }
+  if (r.i.oeuf) s += `<ellipse cx="27" cy="38" rx="10" ry="8.500" fill="#fff"/><circle cx="27" cy="38" r="4.500" fill="#FFB52E"/>`;
+  return `<svg class="plat" viewBox="0 0 66 66" aria-hidden="true">${s}</svg>`;
+}
+const lienCarrefour = a => 'https://www.carrefour.fr/s?q=' + encodeURIComponent((a.s || a.n).replace(/’/g, ' ').toLowerCase());
+const qte = (x, u) => (x >= 10 ? Math.round(x / 5) * 5 : Math.round(x * 4) / 4).toLocaleString('fr-FR') + (u ? ' ' + u : '');
+function cuisine() {
+  const p = S.profil, c = S.courses; zone(etape()); c.repas ??= 10; c.pdj ??= true; c.graine ??= 1; c.placard ??= {}; c.pris ??= {};
+  const { R, P } = recettesOk(p), pdj = c.pdj ? P[0] : null;
+  if (!c.menu) { c.menu = composer(p, c.repas, c.pdj, c.graine, c.placard); sauver(); }
+  c.menu = c.menu.filter(m => R.some(r => r.id === m.id));
+  const { L, total } = liste(c.menu, pdj, c.placard), ray = ['Fruits et légumes', 'Frais', 'Surgelés', 'Épicerie'], reste = L.filter(x => !x.placard && !c.pris[x.k]);
+  const prot = p.kg && p.age !== 'ado' && !p.sante.length;
+  const pc = Math.min(1, total / p.budget);
+  app.innerHTML = `<div class="page"><header class="tete"><h1>Cuisine</h1></header><div class="bento">
+  <section class="tu x2 petrole"><p class="titre">Courses de la semaine, estimation</p><p class="num" style="font-size:56px"><span data-cpt="${total.toFixed(2)}" data-dec="2">${total.toFixed(2).replace('.', ',')}</span><small>€</small></p><div class="jauge" style="background:var(--piste)"><i style="width:${pc * 100}%;background:var(--jauge)"></i></div><p>${total > p.budget ? `C’est ${euro(total - p.budget)} au-dessus de ton budget. Essaie moins de repas, ou coche ce que tu as déjà.` : `Sous ton budget de ${p.budget} €. ${c.menu.reduce((a, m) => a + m.n, 0)} repas${pdj ? ' et 7 petits-déjeuners' : ''}, une personne.`}</p></section>
+  <section class="tu x2 moutarde"><p class="titre">Protéines par jour</p>${prot ? `<p class="num">${Math.round(p.kg * 1.2 / 5) * 5} à ${Math.round(p.kg * 1.6 / 5) * 5}<small>g</small></p><p class="petit">À répartir sur tes repas. Le haut de la fourchette sert surtout à prendre du muscle.</p>` : `<p><b>${p.sante.length ? 'Pour les quantités, suis les conseils de ton médecin.' : 'Une source à chaque repas : œufs, légumineuses, poisson, tofu ou laitages.'}</b></p>`}<p class="petit">Dans l’assiette : une moitié de légumes, un quart de féculents, un quart de protéines. Mange à ta faim, aucune calorie à compter ici.</p></section>
+  <section class="tu x4"><div class="ligne"><h2 class="g">Au menu</h2><button class="btn b2" id="mel">${ic('melange')}Changer</button></div>
+  <div class="seg" role="group" aria-label="Nombre de repas">${[6, 10, 14].map(n => `<button data-rep="${n}" aria-pressed="${c.repas === n}">${n} repas</button>`).join('')}</div>
+  <div class="colonnes" style="gap:0 32px">${c.menu.map(m => { const r = RECETTES.find(r => r.id === m.id); return `<button class="rec" data-rec="${r.id}">${plat(r)}<span><b>${r.n}</b><br><span class="soft petit">${r.t} min, ${r.prot} g de protéines</span></span><b>× ${m.n}</b></button>`; }).join('')}
+  ${P[0] ? `<label class="rec" style="grid-template-columns:66px 1fr auto;cursor:pointer">${plat({ n: P[0].n, i: { semoule: 1, blanc: 1, mais: 1 } })}<span><b>${P[0].n}</b><br><span class="soft petit">Petit-déjeuner, 7 jours</span></span><input type="checkbox" id="pdj" ${c.pdj ? 'checked' : ''} style="width:26px;height:26px;accent-color:#6B7A55"></label>` : ''}</div>
+  <p class="soft petit">Cuisine une fois, mange deux ou trois fois. Trois jours au frigo maximum, au-delà congèle la portion.</p></section>
+  <section class="tu x4"><h2>Liste de courses</h2><button class="btn w" id="mode" ${reste.length ? '' : 'disabled'}>${ic('caddie')}Courses sur Carrefour</button>
+  <div class="colonnes">${ray.map(r => { const l = L.filter(x => x.a.r === r); return l.length ? `<div><h3 style="margin-bottom:4px">${r}</h3>${l.map(x => `<div class="art ${x.placard || c.pris[x.k] ? 'off' : ''}"><input type="checkbox" id="a-${x.k}" data-p="${x.k}" ${c.pris[x.k] || x.placard ? 'checked' : ''} aria-label="${x.a.n}"><label for="a-${x.k}" class="nom"><b>${x.n > 1 ? x.n + ' × ' : ''}${x.a.n}</b><br><span class="soft petit">${x.placard ? 'Déjà chez toi' : `${qte(x.a.q, x.a.u)}${x.a.u ? '' : ' par paquet'}`}</span></label><span class="prix">${x.placard ? '0 €' : euro(x.prix)}</span><button class="mini" data-pl="${x.k}" aria-pressed="${x.placard}" aria-label="${x.a.n} : ${x.placard ? 'à acheter' : 'j’en ai déjà'}">${ic(x.placard ? 'plus' : 'moins')}</button></div>`).join('')}</div>` : ''; }).join('')}</div>
+  <p class="soft petit">Coche ce qui est dans le panier. Le bouton moins retire ce que tu as déjà. À prévoir une fois : huile, sel, curry, cumin, paprika, moutarde, vinaigre.</p>
+  <button class="btn b2" id="cop">${ic('copie')}Copier la liste</button></section>
+  <section class="tu x4"><h3>Ce que Carrefour permet</h3><p>Carrefour France n’offre pas d’accès public au panier : aucune appli ne peut le remplir officiellement à ta place. Le mode courses ouvre donc chaque article sur carrefour.fr. Tu ajoutes, tu reviens, tu choisis ton créneau de livraison à la fin.</p><p class="petit soft">Prix estimés à partir de relevés publics de 2026 et arrondis. Le site affiche le vrai prix de ton magasin, et la livraison est en plus.</p></section>
+  <section class="tu x4"><h2>Toutes tes recettes</h2><div class="plats">${R.filter(r => !c.menu.some(m => m.id === r.id)).map(r => `<button data-rec="${r.id}">${plat(r)}<span><b>${r.n}</b><br><span class="soft petit">${r.t} min, ${r.prot} g de protéines</span></span></button>`).join('')}</div></section></div></div>`;
+  const re = () => { sauver(); const y = scrollY; cuisine(); scrollTo(0, y); };
+  $('#mel').onclick = () => { c.graine++; c.menu = null; c.pris = {}; re(); };
+  app.querySelectorAll('[data-rep]').forEach(b => b.onclick = () => { c.repas = +b.dataset.rep; c.menu = null; c.pris = {}; re(); });
+  if ($('#pdj')) $('#pdj').onchange = e => { c.pdj = e.target.checked; re(); };
+  app.querySelectorAll('[data-p]').forEach(b => b.onchange = () => { const k = b.dataset.p; if (c.placard[k]) delete c.placard[k]; else c.pris[k] = b.checked; re(); });
+  app.querySelectorAll('[data-pl]').forEach(b => b.onclick = () => { const k = b.dataset.pl; if (c.placard[k]) delete c.placard[k]; else c.placard[k] = 1; re(); });
+  app.querySelectorAll('[data-rec]').forEach(b => b.onclick = () => recette(b.dataset.rec));
+  $('#cop').onclick = async () => { const t = reste.map(x => `${x.n} × ${x.a.n} (${qte(x.a.q, x.a.u)})`).join('\n'); try { await navigator.clipboard.writeText(t); toast('Liste copiée'); } catch { ouvrirDlg(`<h2>Ta liste</h2><textarea rows="12" readonly>${esc(t)}</textarea>`); } };
+  $('#mode').onclick = () => modeCourses();
+}
+function modeCourses() {
+  const c = S.courses, p = S.profil, { L } = liste(c.menu, c.pdj ? recettesOk(p).P[0] : null, c.placard), A = L.filter(x => !x.placard), i = A.findIndex(x => !c.pris[x.k]);
+  if (i < 0) return ouvrirDlg(`<h1 style="padding-right:52px">Tout y est.</h1><p>Ouvre ton panier, choisis la livraison à domicile et ton créneau.</p><a class="btn" href="https://www.carrefour.fr/" target="_blank" rel="noopener">${ic('lien')}Aller sur carrefour.fr</a><p class="soft petit">Le minimum de commande et les frais dépendent de ton adresse : vérifie-les avant de valider.</p>`, () => dlg.addEventListener('close', cuisine, { once: true }));
+  const x = A[i];
+  ouvrirDlg(`<p class="soft" style="padding-right:52px">Article ${A.filter(y => c.pris[y.k]).length + 1} sur ${A.length}</p><div class="jauge"><i style="width:${A.filter(y => c.pris[y.k]).length / A.length * 100}%"></i></div><div><h1>${x.n > 1 ? x.n + ' × ' : ''}${x.a.n}</h1><p class="soft">Vers ${qte(x.a.q, x.a.u)}${x.a.u ? '' : ' par paquet'}, environ ${euro(x.prix)}. Trie par prix au kilo et regarde les marques du magasin.</p></div>
+  <a class="btn" href="${lienCarrefour(x.a)}" target="_blank" rel="noopener">${ic('lien')}Chercher sur Carrefour</a><button class="btn b2" id="pris">${ic('ok')}C’est dans le panier</button><button class="btn b2" id="deja">J’en ai déjà</button>`, () => {
+    $('#pris').onclick = () => { c.pris[x.k] = true; sauver(); modeCourses(); }; $('#deja').onclick = () => { c.placard[x.k] = 1; sauver(); modeCourses(); };
+    dlg.addEventListener('close', () => { if (vue === 'cuisine') { const y = scrollY; cuisine(); scrollTo(0, y); } }, { once: true });
+  });
+}
+function recette(id) {
+  const r = RECETTES.find(x => x.id === id), m = S.courses.menu?.find(x => x.id === id); let n = m?.n || 2;
+  const h = () => ouvrirDlg(`<div style="padding-right:52px"><h2>${r.n}</h2><p class="soft">${r.t} min, environ ${r.prot} g de protéines par portion</p></div><div class="ligne"><b class="g">${n} portion${n > 1 ? 's' : ''}</b><button class="rond d" id="m" aria-label="Une portion de moins">${ic('moins')}</button><button class="rond d" id="pl" aria-label="Une portion de plus">${ic('plus')}</button></div>
+  <div>${Object.entries(r.i).map(([k, q]) => `<div class="ligne" style="padding:7px 0;border-bottom:1px solid var(--line)"><span class="g">${ALIMENTS[k].n}</span><b>${qte(q * n, ALIMENTS[k].u.replace(' égouttés', ''))}</b></div>`).join('')}</div>
+  <ol style="margin:0;padding-left:22px;display:grid;gap:8px">${r.e.map(e => `<li>${e}</li>`).join('')}</ol>${m ? '' : `<button class="btn" id="aj">Mettre au menu, 2 portions</button>`}`, () => {
+    $('#m').onclick = () => { n = Math.max(1, n - 1); h(); }; $('#pl').onclick = () => { n = Math.min(8, n + 1); h(); };
+    if ($('#aj')) $('#aj').onclick = () => { S.courses.menu.push({ id, n: 2 }); sauver(); dlg.close(); if (vue === 'cuisine') cuisine(); toast('Ajouté au menu et à la liste'); };
+  }); h();
+}
+
+/* ---------- Habitudes ---------- */
+function habitudes() {
+  const k = jourCle(), h = S.hab[k] || {}, z = exped(etape()) ? 5 : campDe(etape()), obj = [60, 80, 100, 120, 140, 150][z], ouv = Math.min(6, z + 2); zone(etape());
+  let sem = 0; const l = lundi(); for (let i = 0; i < 7; i++) { const d = new Date(l); d.setDate(d.getDate() + i); sem += S.hab[jourCle(d)]?.marche || 0; }
+  const set = (id, v) => { S.hab[k] = { ...h, [id]: v }; sauver(); const y = scrollY; habitudes(); scrollTo(0, y); };
+  const p = Math.min(1, sem / obj);
+  app.innerHTML = `<div class="page"><header class="tete"><div class="ligne"><button class="rond" id="rt" aria-label="Retour à aujourd’hui" style="background:var(--card);color:var(--ink)">${ic('retour')}</button><h1>Habitudes</h1></div></header><div class="bento">
+  <section class="tu x2 petrole"><p class="titre">Marche de la semaine</p><p class="num" style="font-size:56px"><span data-cpt="${sem}">${sem}</span><small>min</small></p><p>Objectif du camp : ${obj} minutes. On monte par paliers vers 150.</p><div class="jauge" style="background:var(--piste)" role="img" aria-label="${Math.round(p * 100)} % de l’objectif"><i style="width:${p * 100}%;background:var(--jauge)"></i></div>
+  <div class="ligne" style="flex-wrap:wrap;gap:8px">${[5, 10, 20].map(n => `<button class="btn b2" data-m="${n}" style="background:#fff;color:#3A2C24">+${n} min</button>`).join('')}${h.marche ? `<button class="btn b2" data-m="${-h.marche}" style="background:none;color:inherit">Effacer aujourd’hui</button>` : ''}</div></section>
+  <section class="tu x2 v2"><h2>Aujourd’hui</h2>${HABITS.slice(1).map((x, i) => i + 1 < ouv ? `<button class="hab" data-h="${x.id}" aria-pressed="${!!h[x.id]}"><svg class="ic t" viewBox="0 0 24 24" aria-hidden="true">${ICONES[x.ic]}</svg><span class="g" style="flex:1"><b>${x.n}</b><br><span class="soft petit">${x.d}</span></span>${h[x.id] ? ic('ok') : ''}</button>` : `<div class="hab v">${ic('verrou')}<span><b>${x.n}</b><br><span class="soft petit">Arrive au camp ${CAMPS[i].n}</span></span></div>`).join('')}
+  <p class="soft petit">Une seule habitude nouvelle par camp. Tout changer d’un coup, c’est le meilleur moyen de tout lâcher.</p></section>
+  <section class="tu x2"><h2>Tes sept derniers jours</h2><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center">${Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); const j = S.hab[jourCle(d)] || {}, n = Object.values(j).filter(Boolean).length, sp = S.hist.some(x => jourCle(new Date(x.t)) === jourCle(d)); return `<div><div style="height:74px;border-radius:12px;background:var(--fill);display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden"><i style="display:block;height:${Math.min(100, n / ouv * 100)}%;background:${sp ? 'var(--act)' : 'var(--sun)'}"></i></div><span class="petit">${d.toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '')}</span></div>`; }).join('')}</div><p class="soft petit">Hauteur : habitudes tenues. En brun foncé : les jours avec séance.</p></section></div></div>`;
+  $('#rt').onclick = () => { vue = 'auj'; ouvrir(); };
+  app.querySelectorAll('[data-m]').forEach(b => b.onclick = () => set('marche', Math.max(0, (h.marche || 0) + +b.dataset.m)));
+  app.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { son(700, .08); set(b.dataset.h, h[b.dataset.h] ? 0 : 1); });
+}
+
+/* ---------- Progrès ---------- */
+function progres() {
+  const n = etape(), m = exped(n), z = campDe(n); zone(n); const T = S.tests, mx = Math.max(20, ...T.map(t => t.v)), H = S.hist.slice(m * NB);
+  const re = S.hist.filter(h => h.re).length;
+  app.innerHTML = `<div class="page"><header class="tete"><h1>${n ? `${n} pierre${n > 1 ? 's' : ''} posée${n > 1 ? 's' : ''}` : 'Ta première pierre t’attend'}</h1><p class="soft">${n ? 'Chaque séance en ajoute une. Aucune ne s’enlève jamais.' : 'Une séance, une pierre. Elle ne s’enlève jamais, même après une pause.'}</p></header><div class="bento">
+  <section class="tu v2 petrole" style="align-items:center;text-align:center"><p class="titre">${CAMPS[z].n}</p><div style="width:min(100%,170px);margin:auto">${cairn(H.length - z * 6, z, H.slice(z * 6))}</div><p><b>${H.length - z * 6} sur 6</b></p></section>
+  <section class="tu"><p class="titre">Altitude</p><p class="num bas"><span data-cpt="${altitude(n)}">${altitude(n).toLocaleString('fr-FR')}</span><small>m</small></p></section>
+  <section class="tu moutarde"><p class="titre">Temps bougé</p><p class="num bas"><span data-cpt="${S.hist.reduce((a, h) => a + (h.m || 0), 0)}">${S.hist.reduce((a, h) => a + (h.m || 0), 0).toLocaleString('fr-FR')}</span><small>min</small></p></section>
+  <section class="tu x2"><p class="titre">Retours après une pause</p><div class="ligne"><p class="num">${re}</p><p class="soft petit g">${re ? 'La partie la plus difficile, et tu l’as faite.' : 'Une pause arrivera. Revenir compte autant que venir.'}</p></div></section>
+  <section class="tu x4"><h2>Tes cairns</h2><div class="cairns">${CAMPS.map((c, i) => `<div>${cairn(Math.max(0, Math.min(6, H.length - i * 6)), i, H.slice(i * 6))}<b>${c.n}</b><p class="soft petit">${H.length >= i * 6 + 6 ? c.gain : `${Math.max(0, Math.min(6, H.length - i * 6))} sur 6`}</p></div>`).join('')}</div></section>
+  <section class="tu x2"><h2>Mini-test des refuges</h2>${T.length ? `<div class="pile" style="gap:8px">${T.slice(-8).map(t => `<div class="bar"><span>Étape ${t.n + 1}</span><i style="width:${t.v / mx * 100}%"></i><b>${t.v}</b></div>`).join('')}</div><p class="soft petit">Levers de chaise en 30 secondes.</p>` : `<p class="soft">Le premier arrive à l’étape 6 : combien de levers de chaise en 30 secondes ? Il revient toutes les six étapes pour mesurer le chemin.</p>`}</section>
+  <section class="tu x2"><h2>Tes niveaux</h2>${Object.keys(ECHELLES).filter(p => !ECHELLES[p].tourne).map(p => { const l = echelle(p, S.profil), v = Math.min(l.length, S.niv[p] || 0); return `<div><div class="ligne"><b class="g">${ECHELLES[p].nom}</b><span class="soft petit">${EXOS[l[Math.min(l.length - 1, Math.floor(v))]].n}</span></div><div style="display:flex;gap:4px;margin-top:5px">${l.map((_, i) => `<span class="jauge" style="flex:1"><i style="width:${Math.max(i ? 0 : 6, Math.min(1, v - i) * 100)}%;background:var(--jauge)"></i></span>`).join('')}</div></div>`; }).join('')}</section>
+  ${n ? `<section class="tu x4"><h2>Dernières séances</h2><div>${S.hist.slice(-8).reverse().map(h => `<div class="ligne" style="padding:10px 0;border-bottom:1px solid var(--line)"><b class="g">${h.n + 1}. ${nomEtape(h.n)}</b><span class="soft petit">${new Date(h.t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}, ${{ facile: 'facile', bien: 'juste bien', dur: 'dur' }[h.r]}</span></div>`).join('')}</div></section>` : ''}</div></div>`;
+}
+
+/* ---------- Moi ---------- */
+function moi() {
+  const p = S.profil, n = etape(), gagne = i => n >= i * 6 + 6; zone(n);
+  const I = [['installer', 'tel', 'Mettre Cairn sur mon écran d’accueil'], ['sons', 'musique', 'Musique et sons'], ['agenda', 'cale', 'Des rappels dans mon agenda'], ['biblio', 'livre', 'Tous les mouvements'], ['science', 'coeur', 'Ce que dit la science'], ['refaire', 'refaire', 'Refaire le test'], ['sauve', 'copie', 'Sauvegarder ou transférer'], ['raz', 'alerte', 'Tout effacer']];
+  app.innerHTML = `<div class="page"><header class="tete"><h1>${esc(p.nom) || 'Mon profil'}</h1><p class="soft">${p.archi[0]}. ${p.jours} séances de ${p.duree} min par semaine.</p></header><div class="bento">
+  ${htmlCorps()}
+  <section class="tu x2"><h2>Rythme</h2><p class="soft petit">Durée d’une séance, puis nombre par semaine.</p><div class="seg" role="group" aria-label="Durée">${[10, 20, 30].map(d => `<button data-du="${d}" aria-pressed="${p.duree === d}">${d} min</button>`).join('')}</div><div class="seg" role="group" aria-label="Séances par semaine">${[2, 3, 4].map(d => `<button data-jo="${d}" aria-pressed="${p.jours === d}">${d} fois</button>`).join('')}</div></section>
+  <section class="tu x4"><h2>Ton guide</h2><div class="seg">${Object.keys(LOOKS).map(k => `<button data-g="${k}" aria-pressed="${p.guide === k}">${LOOKS[k].nom}</button>`).join('')}</div>
+  ${p.guide === 'moi' ? '' : '<div id="p" style="height:180px"></div>'}<div class="choix deux">${[['t:nuit', 'Brassière et short noirs', 1], ['t:corail', 'Brassière et short rose poudré', 1], ...CAMPS.map((c, i) => ['t:' + c.ten, c.gain, gagne(i), c.n]), ['a:', 'Sans accessoire', 1], ...CAMPS.flatMap((c, i) => c.acc ? [['a:' + c.acc, c.gacc, gagne(i), c.n]] : [])].map(([k, t, ok, ou]) => ok ? `<button data-eq="${k}" aria-pressed="${k[0] === 't' ? S.regl.tenue === k.slice(2) : S.regl.acc === k.slice(2)}">${teinte(k)}<span style="flex:1">${t}</span>${ic('ok')}</button>` : `<button disabled style="color:var(--soft);cursor:default">${teinte(k)}<span style="flex:1">${t}<br><span class="petit">Au bout du camp « ${ou} »</span></span></button>`).join('')}</div></section>
+  <section class="tu x4 menu">${I.map(i => `<button id="${i[0]}">${ic(i[1])}${i[2]}${ic('suite')}</button>`).join('')}</section>
+  </div><p class="soft petit" style="padding:18px 6px 0">Cairn donne des conseils généraux et ne remplace pas un médecin. Douleur dans la poitrine, malaise : arrête-toi et appelle le 15 ou le 112. Icônes : Lucide. Corps 3D : MakeHuman, adapté. <span data-ou></span></p></div>`;
+  if ($('#p')) G($('#p'), 'repos'); const re = () => { sauver(); const y = scrollY, o = app.querySelector('details')?.open; moi(); const e = app.querySelector('details'); if (o && e) e.open = true; scrollTo(0, y); }; brancherCorps(re);
+  app.querySelectorAll('[data-du]').forEach(b => b.onclick = () => { p.duree = +b.dataset.du; S.cur = null; re(); });
+  app.querySelectorAll('[data-jo]').forEach(b => b.onclick = () => { p.jours = +b.dataset.jo; re(); });
+  app.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { p.guide = S.quiz.guide = b.dataset.g; re(); });
+  app.querySelectorAll('[data-eq]').forEach(b => b.onclick = () => { const k = b.dataset.eq; S.regl[k[0] === 't' ? 'tenue' : 'acc'] = k.slice(2); re(); });
+  $('#biblio').onclick = () => { ouvrirDlg(`<h2 style="padding:10px 52px 0 0">Tous les mouvements</h2><div class="tuiles">${Object.keys(EXOS).filter(k => !EXOS[k].cache).map(k => `<button data-e="${k}"><div class="t"></div>${EXOS[k].n}</button>`).join('')}</div>`, () => dlg.querySelectorAll('[data-e]').forEach(b => { const g = G(b.firstChild, b.dataset.e, { fixe: 1 }); g.t = g.k[0].w + g.k[1].d * .9; g.draw(); b.onclick = () => fiche(b.dataset.e); })); };
+  $('#science').onclick = () => ouvrirDlg(`<h2 style="padding:10px 52px 0 0">Ce que dit la science, et ce que Cairn en fait</h2>${SCIENCE.map(s => `<article class="sci"><h3>${s.t}</h3><p>${s.d}</p><p class="a"><b>Dans l’appli.</b> ${s.a}</p><a class="petit" href="${s.u}" target="_blank" rel="noopener">${s.s}</a></article>`).join('')}<p class="soft petit">Les études portent sur des moyennes. Ton ressenti reste le meilleur réglage.</p>`);
+  $('#refaire').onclick = () => ouvrirDlg(`<h2 style="padding-right:52px">Refaire le test ?</h2><p>Tes pierres et ton altitude restent. Seuls le niveau et les réglages sont recalculés.</p><button class="btn" id="oui">Refaire le test</button>`, () => $('#oui').onclick = () => { dlg.close(); S.qi = 0; S.accord = false; sauver(); question(); });
+  $('#raz').onclick = () => ouvrirDlg(`<h2 style="padding-right:52px">Tout effacer ?</h2><p>Tes ${n} étapes, ton profil et tes habitudes seront supprimés. C’est définitif.</p><button class="btn" id="oui">Effacer et recommencer</button><button class="btn b2" id="non">Garder ma progression</button>`, () => { $('#non').onclick = () => dlg.close(); $('#oui').onclick = () => { dlg.close(); S = etatNeuf(); S.v3 = 1; S.raz = Date.now(); majCorps(); sauver(); accueil(); }; });
+  $('#sauve').onclick = () => ouvrirDlg(`<h2 style="padding-right:52px">Sauvegarder ou transférer</h2><p>Copie ce code et colle-le dans Cairn sur un autre appareil. Il contient ton profil : garde-le pour toi.</p><textarea id="code" rows="4" readonly>${code()}</textarea><button class="btn" id="cc">${ic('copie')}Copier le code</button><button class="btn b2" id="ii">Coller un code</button>`, () => { $('#cc').onclick = async () => { try { await navigator.clipboard.writeText($('#code').value); toast('Code copié'); } catch { $('#code').select(); toast('Sélectionné : copie-le à la main'); } }; $('#ii').onclick = importer; });
+  $('#sons').onclick = sons; $('#installer').onclick = installer; $('#agenda').onclick = agenda;
+}
+function importer() {
+  ouvrirDlg(`<h2 style="padding-right:52px">Coller ton code</h2><textarea id="ci" rows="5" aria-label="Code de sauvegarde"></textarea><p id="err" class="soft">Il remplace ce qui est enregistré ici.</p><button class="btn" id="cok">Restaurer</button>`, () => $('#cok').onclick = () => { try { const x = JSON.parse(decodeURIComponent(escape(atob($('#ci').value.trim())))); if (!x.v || !Array.isArray(x.hist)) throw 0; S = { ...etatNeuf(), ...x }; S.raz = Date.now() - 1; sauver(); dlg.close(); vue = 'auj'; ouvrir(); toast('Progression restaurée'); } catch { $('#err').textContent = 'Ce code est incomplet. Recopie-le en entier depuis l’autre appareil.'; } });
+}
+let invite = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); invite = e; });
+function installer() {
+  ouvrirDlg(`<h2 style="padding-right:52px">Cairn sur ton écran d’accueil</h2>${invite ? `<button class="btn" id="inst">${ic('tel')}Installer maintenant</button>` : ''}<div class="note"><h3>iPhone</h3><p>Ouvre cette page dans Safari, touche Partager, puis « Sur l’écran d’accueil ».</p></div><div class="note"><h3>Android</h3><p>Ouvre cette page dans Chrome, touche les trois points, puis « Ajouter à l’écran d’accueil ».</p></div><p class="soft petit">${window.claude ? 'Dans Claude, garde ta session ouverte dans ce navigateur : l’icône rouvrira Cairn là où tu en étais.' : 'L’appli fonctionne ensuite en plein écran, même sans réseau.'}</p>`, () => { if ($('#inst')) $('#inst').onclick = () => { invite.prompt(); invite = null; dlg.close(); }; });
+}
+function agenda() {
+  const p = S.profil, [, h, m] = MOMENT[p.ancre] || MOMENT.cours, J = { 2: ['MO', 'TH'], 3: ['MO', 'WE', 'FR'], 4: ['MO', 'TU', 'TH', 'SA'] }[p.jours], nj = { MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6 };
+  const d = new Date(); do d.setDate(d.getDate() + 1); while (!J.some(j => nj[j] === d.getDay())); d.setHours(h, m, 0);
+  const f = x => jourCle(x).replace(/-/g, '') + 'T' + String(x.getHours()).padStart(2, '0') + String(x.getMinutes()).padStart(2, '0') + '00', e = new Date(+d + p.duree * 6e4);
+  const u = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent('Cairn : ma séance')}&details=${encodeURIComponent('Pas le temps ? La version 5 minutes compte aussi.')}&dates=${f(d)}/${f(e)}&ctz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}&recur=${encodeURIComponent('RRULE:FREQ=WEEKLY;BYDAY=' + J.join(','))}`;
+  const nom = { MO: 'lundi', TU: 'mardi', WE: 'mercredi', TH: 'jeudi', FR: 'vendredi', SA: 'samedi' };
+  ouvrirDlg(`<h2 style="padding-right:52px">Tes rendez-vous</h2><p>${J.map(j => nom[j]).join(', ')}, à ${h} h ${String(m).padStart(2, '0')}. Tu peux tout modifier avant d’enregistrer.</p><a class="btn" href="${u}" target="_blank" rel="noopener">${ic('cale')}Ajouter à Google Agenda</a><p class="soft petit">Autre agenda ? Crée un rendez-vous répété aux mêmes jours, avec une alerte 10 minutes avant.</p>`);
+}
+
+/* Espaces insécables avant ? ! : ; et dans les guillemets */
+new MutationObserver(L => { for (const m of L) for (const n of m.addedNodes) { const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); let t = n.nodeType === 3 ? n : w.nextNode(); while (t) { if (/ [?!:;»]|« | €| min\b/.test(t.data) && t.parentNode?.tagName !== 'TEXTAREA') t.data = t.data.replace(/ ([?!:;»€]|min\b)/g, '\u00a0$1').replace(/« /g, '«\u00a0'); t = w.nextNode(); } } }).observe(document.body, { childList: true, subtree: true });
+
+/* ---------- Navigation ---------- */
+const VUES = { auj: ['maison', 'Accueil', aujourdhui], mont: ['trajet', 'Parcours', montagne], cuisine: ['cuisine', 'Cuisine', cuisine], prog: ['progres', 'Progrès', progres], moi: ['moi', 'Moi', moi], hab: ['habitudes', 'Habitudes', habitudes] }, ONGLETS = Object.keys(VUES).slice(0, 5);
+function ouvrir() {
+  if (!S.v3) { if (S.profil) { S.profil.guide = S.quiz.guide = 'moi'; if (S.regl.tenue === 'corail') S.regl.tenue = 'nuit'; if (S.profil.kg && !S.mes?.length) S.mes = [{ d: jourCle(), kg: S.profil.kg }]; } S.v3 = 1; }
+  majCorps(); window.onresize = null;
+  if (S.qi >= 0 && S.qi < QUIZ.length && (S.profil || S.quiz.nom != null)) return question();
+  if (!S.profil) return accueil();
+  if (!nav.children.length) { nav.innerHTML = ONGLETS.map(k => `<button data-n="${k}">${ic(VUES[k][0])}${VUES[k][1]}</button>`).join(''); nav.querySelectorAll('button').forEach(b => b.onclick = () => { vue = b.dataset.n; ouvrir(); }); }
+  nav.hidden = false; const o = vue === 'hab' ? 'auj' : vue; nav.style.setProperty('--i', ONGLETS.indexOf(o)); nav.querySelectorAll('button').forEach(b => b.dataset.n === o ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  scrollTo(0, 0); VUES[vue][2](); app.classList.add('entre'); clearTimeout(ouvrir.t); ouvrir.t = setTimeout(() => app.classList.remove('entre'), 1100); compter(); majSauve();
+}
+ouvrir();
+/* Version hébergée : hors ligne grâce au service worker, et rechargement au retour dans l'appli si une nouvelle version est en ligne (jamais pendant une séance ou le test) */
+if ('serviceWorker' in navigator && !window.claude && (location.protocol === 'https:' || location.hostname === 'localhost' && location.pathname !== '/')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const marque = async () => (await Promise.all(['index.html', 'css/app.css', 'js/app.js', 'sw.js'].map(f => fetch(f, { method: 'HEAD', cache: 'no-store' }).then(r => r.ok ? r.headers.get('etag') || '' : Promise.reject())))).join('|');
+  let connue = null; marque().then(m => connue = m).catch(() => {});
+  document.addEventListener('visibilitychange', async () => { if (document.hidden || jeu || dlg.open || !S.profil || S.qi < QUIZ.length) return; try { const m = await marque(); if (connue && m !== connue && !jeu && !dlg.open) location.reload(); connue ??= m; } catch {} });
+}
