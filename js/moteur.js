@@ -72,8 +72,10 @@ function reprise(S) {                             // allège après une longue a
 function recettesOk(p) {
   const kit = { micro: ['micro'], plaque: ['plaque', 'micro'], four: ['plaque', 'micro', 'four'] }[p.cuisine] || ['plaque', 'micro'];
   const ok = i => { const a = ALIMENTS[i], t = a.a || []; if (a.viande && p.regime !== 'tout') return false; if (t.includes('poisson') && ['vege', 'vegan'].includes(p.regime)) return false; if (p.regime === 'vegan' && (t.includes('lait') || t.includes('oeuf'))) return false; return !t.some(x => p.evite.includes(x)); };
-  return { R: RECETTES.filter(r => kit.includes(r.k) && Object.keys(r.i).every(ok)), P: PETITDEJ.filter(r => Object.keys(r.i).every(ok)) };
+  const T = RECETTES.filter(r => kit.includes(r.k) && Object.keys(r.i).every(ok)), B = T.filter(r => r.u);
+  return { R: B.length >= 6 ? B : T, P: PETITDEJ.filter(r => Object.keys(r.i).every(ok)) };
 }
+const prixPortion = r => Object.entries(r.i).reduce((s, [k, q]) => s + q / ALIMENTS[k].q * ALIMENTS[k].p, 0);
 function liste(menu, pdj, placard) {               // additionne puis arrondit au paquet
   const q = {}; const add = (i, n) => { for (const k in i) q[k] = (q[k] || 0) + i[k] * n; };
   for (const m of menu) add(RECETTES.find(r => r.id === m.id).i, m.n);
@@ -90,7 +92,8 @@ function composer(p, repas, avecPdj, graine, placard) {
     const l = [...R]; for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
     const m = Math.max(Math.min(2, nb), nb - e % 3), c = l.slice(0, m), menu = c.map((r, i) => ({ id: r.id, n: Math.floor(repas / m) + (i < repas % m ? 1 : 0) }));
     const { total } = liste(menu, pdj, placard), prot = c.reduce((a, r) => a + r.prot, 0) / m;
-    const note = (total > p.budget ? 100 + total : 0) + (nb - m) * 4 - prot / 5 - (e === 0 ? 3 : 0);
+    /* d'abord le prix, puis la rapidité et la simplicité ; les protéines et les notes départagent */
+    const moy = f => c.reduce((a, r) => a + f(r), 0) / m, note = (total > p.budget ? 100 : 0) + total + moy(r => r.t) * .2 + moy(r => Object.keys(r.i).length) * .5 - prot / 10 - moy(r => r.note?.[0] || 4) + (nb - m) * 4 - (e === 0 ? 3 : 0);
     if (!best || note < best.note) best = { menu, note };
   }
   return best.menu;

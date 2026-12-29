@@ -1,7 +1,7 @@
 /* Le guide en 3D : rejoue les poses de EXOS sur l'avatar. Même mode d'emploi que Guide. */
 const K3 = .0912, BASE = .25;                      // unités de EXOS -> unités du modèle
 const Scene3 = (() => {
-  let R, scene, av, cam, sol, ch, feux, props, cle = '', perdu = false;
+  let R, scene, av, cam, sol, feux, props, cle = '', perdu = false; const lieux = {};
   const v = (x, y, z) => new THREE.Vector3(x, y, z);
   function pret() {
     if (R) return true;
@@ -26,6 +26,13 @@ const Scene3 = (() => {
       const A = J[I['tibia' + s]].clone().sub(J[I['cuisse' + s]]), B = J[I['pied' + s]].clone().sub(J[I['tibia' + s]]), X = v(1, 0, 0);
       rep['c' + s] = base(A, X).invert(); rep['t' + s] = base(B, X).invert();
     }
+  }
+  /* En cuisine : elle remue la sauce, puis la goûte toutes les 13 secondes */
+  const CASS = v(-.9, 9.35, 4.7), bouche = (x, y, z) => { const h = av.J[I.head], o = Av.D.yeux.L[0]; return av.sq.bones[I.head].localToWorld(v(x, o[1] - h[1] - .78 + y, o[2] - h[2] + .28 + z)); }, gout = t => { const u = t % 13, s = THREE.MathUtils.smoothstep; return s(u, 7.5, 8.7) * (1 - s(u, 10.9, 12)); };
+  function cuisiniere(s, t) {
+    if (s === '.L') return { M: v(2.5, 10.45, 2.75), H: v(-.35, -.15, 1).normalize(), N: v(-.15, -1, -.2).normalize(), po: v(1, -.5, -.6) };
+    const g = gout(t), a = t * 2.5, b = bouche(-1.5, -.95, 1.35), r = v(CASS.x - .75 + Math.cos(a) * .55, 11.55, CASS.z - 1.25 + Math.sin(a) * .5);
+    return { M: r.lerp(b, g).add(v(0, Math.sin(g * Math.PI) * .3, Math.sin(g * Math.PI) * .7)), H: v(.35, -.35, 1).lerp(v(.8, .5, .15), g).normalize(), N: v(.6, -.75, -.3).lerp(v(.1, -.1, -1), g).normalize(), po: v(-1, -.55, -.35), g };
   }
   const setMonde = (b, Q) => { const p = b.parent.getWorldQuaternion(q()); b.quaternion.copy(p.invert().multiply(Q)); b.updateWorldMatrix(false, true); };
   function deuxOs(A, B, cible, pole, l1, l2) {     // articulation intermédiaire
@@ -68,6 +75,7 @@ const Scene3 = (() => {
       if (F) po = v(k, m[1] > 120 ? -.25 : -.1, m[1] > 120 ? .15 : -.75);
       else { const d2 = M.clone().sub(E).normalize(); po = v(k * .42, -d2.z, d2.y); if (po.length() < .3) po.set(k, 0, -1); if (couche && dx < 0 && !sol) po = v(k, -.8, 0); }
       if (sol || table) { const y = table ? 57 * K3 + BASE + .1 : .42; H = v(0, 0, 1); N = v(0, -1, 0); M.y = y; if (sol && av.avantBras) { M.z -= pl; po = v(k * .12, .2, -1); } }
+      else if (e.cuisine) { const c = cuisiniere(s, t); M = c.M; H = c.H; N = c.N; po = c.po; }
       else if (mur) { H = v(0, 1, 0); N = v(0, 0, 1); M.z = 62 * K3 - .28; M.y -= .3; }
       else { const D = M.clone().sub(E), n = D.length(), tot = b1 + b2 + pl, m2 = THREE.MathUtils.smoothstep(Math.hypot(m[0] - (F ? P.s[0] + k * 16 : P.s[0]), m[1] - P.s[1] + 2) / 56, .8, .95); M = E.clone().addScaledVector(D.normalize(), Math.min(n, tot) * (1 - m2) + tot * .985 * m2 - pl); }
       const a = deuxOs(E, 0, M, po.normalize(), b1, b2), av2 = a.e.clone().sub(a.m).normalize();
@@ -88,6 +96,7 @@ const Scene3 = (() => {
     const id = e.ident, t = G.t, h = G.o.humeur?.() || {}, f = borne(h.fatigue ?? .35, 0, 1), k = G.k[Math.max(0, G.ph3)] || {}, eff = POUSSE.test(k.l || '') && !/lentement/.test(k.l) ? 1 : 0;
     if (id === 'victoire') return { sourire: 1, ouvre: .22 + .12 * onde(t * 7), plisse: .35, leve: .6, cam: 1 };
     if (id === 'salut') return { sourire: .85, ouvre: .10, leve: .35 + .3 * onde(t * 2.4), cam: 1 };
+    if (id === 'cuisine') { const g = gout(t), r = onde(t * .8); return { sourire: .45 + .35 * g + .15 * r, clos: g > .9 ? .85 : 0, leve: .3 * g, ouvre: g > .3 && g < .9 ? .22 : 0, cam: t % 13 < 3.2 ? 1 : 0, bas: t % 13 >= 3.2 && g < .5 ? 1 : 0 }; }
     if (id === 'repos') return { sourire: .38 + .2 * onde(t * .5), leve: .25 * onde(t * .37 + 2), cam: 1 };
     if (h.repos) { const s = borne(h.depuis / 7, 0, 1), r = onde(t * 3.4); return { souffle: (1 - s) * .55 * r, ouvre: (1 - s) * .16 * (1 - r), triste: (1 - s) * .55, clos: (1 - s) * .25, sourire: s * .6, leve: s * .2, cam: s }; }      // reprend son souffle, puis sourit
     if (CALME.has(id)) { const s = /^souffle/i.test(k.l || ''); return { sourire: .32, souffle: s ? .35 : 0, triste: .15, clos: YEUXCLOS[id] || 0, leve: id === 'bras' ? .3 : 0 }; }
@@ -101,6 +110,7 @@ const Scene3 = (() => {
     const c = humeur(G, e), t = G.t, dt = t - (G.tv ?? -9), sec = dt < 0 || dt > .5 || !G.vis; G.tv = t; const x = G.vis ||= {};
     if (c.cam) { const h = av.sq.bones[I.head], p = h.parent && h.worldToLocal(cam.position.clone()), y = p.y - 1; c.gx = borne(Math.atan2(p.x, Math.abs(p.z)), -.26, .26) * c.cam; c.gy = borne(Math.atan2(y, Math.hypot(p.x, p.z)), -.16, .16) * c.cam; if (p.z < 0) c.gx = c.gy = 0; }
     else { c.gx = Math.sin(Math.floor(t / 2.3) * 2.4) * .06; c.gy = 0; }
+    if (c.bas) { c.gx = -.06; c.gy = -.2; }
     for (const n of TRAITS) { const v = c[n] || 0, w = n[0] === 'g' ? 14 : 7; x[n] = sec ? v : x[n] + (v - x[n]) * (1 - Math.exp(-w * dt)); }
     const cy = Math.floor(t / 3.4), u = t - cy * 3.4 - 1.1 - 1.5 * (cy * .618 % 1), cl = u > 0 && u < .22 ? (u < .07 ? u / .07 : 1 - (u - .07) / .15) : 0;      // clignements irréguliers
     av.visage(x, Math.max(cl, x.clos) * 1.25); av.regard(x.gx, x.gy);
@@ -118,12 +128,26 @@ const Scene3 = (() => {
     if (e.mur) { const m = boite(9, 19, .5, mat('#F7EFE4', .95), 0, 9.5, 62 * k + .25, g); m.castShadow = false; boite(9, .7, .62, mat('#DDCBB6', .9), 0, .35, 62 * k + .2, g); }
     if (e.chaise != null) { const c = new THREE.Group(), b = mat('#C9A486', .6), p = mat('#9A765C', .6); c.position.z = e.chaise * k; if (e.chaiseInv) c.rotation.y = Math.PI; for (const x of [-1.7, 1.7]) for (const z of [-1.6, 1.6]) cyl(.16, 3.8, p, c, x, 1.9, z); boite(4, .4, 4, b, 0, 3.75, 0, c); for (const x of [-1.7, 1.7]) cyl(.15, 4.4, p, c, x, 6, -1.75); boite(4, 1.9, .3, b, 0, 7.6, -1.75, c); g.add(c); }
     if (e.table) { const b = mat('#C9A486', .6), p = mat('#9A765C', .6); boite(9, .5, 7, b, 0, 57 * k + BASE - .25, 77 * k, g); for (const x of [-4, 4]) for (const z of [50, 104]) cyl(.22, 5, p, g, x, 2.5, z * k); }
+    if (e.cuisine) {
+      const n = mat('#4A3A31', .35, { metalness: .3 }), b = mat('#B98A65', .6), s = mat('#D9663F', .35), c = g.k = new THREE.Group(); c.position.copy(CASS); g.add(c);
+      const bol = new THREE.Mesh(new THREE.LatheGeometry([[0, 0], [1.75, 0], [2.02, .18], [2.12, 1.15], [2.02, 1.15], [1.92, .3], [0, .22]].map(p => new THREE.Vector2(...p)), 48), n); bol.castShadow = bol.receiveShadow = true; c.add(bol); cyl(1.96, .1, s, c, 0, .72, 0).castShadow = false;
+      const cr = mat('#F6E3C6', .4); for (let i = 0; i < 5; i++) { const o = new THREE.Mesh(new THREE.TorusGeometry(.35 + i * .3, .05, 8, 40, 2.6), cr); o.rotation.set(Math.PI / 2, 0, i * 2.1); o.position.y = .78; c.add(o); } for (let i = 0; i < 9; i++) { const f = new THREE.Mesh(new THREE.SphereGeometry(.13, 8, 6), mat('#7F9468', .7)); f.scale.set(1.3, .3, .7); f.position.set(Math.cos(i * 2.4) * (.4 + i * .14), .8, Math.sin(i * 2.4) * (.4 + i * .14)); f.rotation.y = i; c.add(f); }
+      const q1 = CASS.clone().add(v(1.95, .85, -.55)), m = cyl(.17, 1, b, g); g.man = [m, q1];
+      g.cuil = new THREE.Group(); g.add(g.cuil); cyl(.09, 3.1, b, g.cuil, 0, -.95, 0); const t = new THREE.Mesh(new THREE.SphereGeometry(.34, 16, 12), b); t.scale.set(1, 1.35, .4); t.position.y = -2.65; t.castShadow = true; g.cuil.add(t);
+      g.vap = []; for (let i = 0; i < 5; i++) { const o = new THREE.Sprite(new THREE.SpriteMaterial({ map: Scene3.brume ??= (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), d = x.createRadialGradient(32, 32, 2, 32, 32, 32); d.addColorStop(0, 'rgba(255,250,242,.9)'); d.addColorStop(1, 'rgba(255,250,242,0)'); x.fillStyle = d; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })(), transparent: true, depthWrite: false })); g.add(o); g.vap.push(o); }
+    }
     if (e.poids) for (let i = 0; i < (e.poids === 2 ? 2 : 1); i++) { const h = haltere(); g.add(h); g.h.push(h); }
     if (e.bande) { const m = mat('#C98F84', .5); for (let i = 0; i < 2; i++) { const b = cyl(.11, 1, m, g); g.b.push(b); } }
   }
   const relier = (b, A, B) => { const d = B.clone().sub(A), n = d.length(); b.position.copy(A).addScaledVector(d, .5); b.scale.set(1, n, 1); b.quaternion.setFromUnitVectors(v(0, 1, 0), d.normalize()); };
-  function tenir(e, M, F) {
+  function tenir(e, M, F, t) {
     const g = props; if (!g) return; const Y = v(0, 1, 0);
+    if (e.cuisine) {                               // la cuillère suit le poing : tête dans la sauce, ou à la bouche
+      const k = gout(t), p = M['.R'].p, l = M['.L'].p; relier(g.man[0], g.man[1], l.clone().add(l.clone().sub(g.man[1]).normalize().multiplyScalar(.45))); const but = v(CASS.x + Math.cos(t * 2.5) * .8, CASS.y + .75, CASS.z + Math.sin(t * 2.5) * .75).lerp(bouche(0, 0, .12), k);
+      const d = but.clone().sub(p), n = d.length(); g.cuil.position.copy(p); g.cuil.quaternion.setFromUnitVectors(v(0, -1, 0), d.normalize()); g.cuil.scale.setScalar(1); g.cuil.position.addScaledVector(d, n - 2.95);
+      g.vap.forEach((o, i) => { const u = (t * .22 + i / 5) % 1; o.position.set(CASS.x + Math.sin(i * 2.3 + u * 3) * .7, CASS.y + 1 + u * 5, CASS.z + .3 + Math.cos(i * 1.7) * .6); o.scale.setScalar(1.1 + u * 2.2); o.material.opacity = Math.sin(u * Math.PI) * .2; });
+      return;
+    }
     if (e.poids === 'g') { g.h[0].position.copy(M['.L'].p).add(M['.R'].p).multiplyScalar(.5); g.h[0].quaternion.identity(); }
     else g.h.forEach((h, i) => { const m = M[(i ? 1 : 0) ^ (g.mir && g.h.length < 2 ? 1 : 0) ? '.L' : '.R']; h.position.copy(m.p); h.quaternion.setFromUnitVectors(Y, m.ax); });
     if (g.b.length) { const [a, b] = [M['.R'].p, M['.L'].p]; if (e.bande === 'pieds') { const S = av.sq.bones; relier(g.b[0], a, S[I['orteil.R']].getWorldPosition(v()).add(v(0, .3, .5))); relier(g.b[1], b, S[I['orteil.L']].getWorldPosition(v()).add(v(0, .3, .5))); } else { const m = a.clone().add(b).multiplyScalar(.5); if (m.y < 14.4) m.z = Math.max(m.z, 1.75); relier(g.b[0], a, m); relier(g.b[1], m, b); } }
@@ -158,17 +182,17 @@ const Scene3 = (() => {
   let porteur = null;
   function rendre(G, ctx, w, h) {
     if (!pret() || perdu) return false; const o = G.o, e = G.e, F = G.face, te = TENUES[o.tenue] || TENUES.nuit;
-    const reg = o.reglage || Scene3.reglage || { maigre: .5 }, poing = e.poids || e.bande ? 1 : 0, c1 = JSON.stringify(reg) + poing;
+    const reg = o.reglage || Scene3.reglage || { maigre: .5 }, poing = e.poids || e.bande || e.cuisine ? 1 : 0, c1 = JSON.stringify(reg) + poing;
     if (c1 !== cle) { cle = c1; av.corps(reg, poing); }
     if (porteur !== G || G.neuf) {
       porteur = G; G.neuf = false; decor(e, F);
-      av.coiffer(!o.acc && (o.cheveux || (e.cache ? 'libre' : 'attache')) === 'libre' ? 'libre' : 'attache'); av.habiller(Scene3.long ? 'long' : [te.h || 'brassiere', te.b || 'short']); coiffe(o.acc || '');
+      av.coiffer(!o.acc && (o.cheveux || (e.cache && !e.cuisine ? 'libre' : 'attache')) === 'libre' ? 'libre' : 'attache'); av.habiller(Scene3.long ? 'long' : [te.h || 'brassiere', te.b || 'short']); coiffe(o.acc || '');
       const m = av.mats; m.haut.color.set(te.top); m['lisere-haut'].color.set(te.top2); m.legging.color.set(te.leg); m['lisere-legging'].color.set(te.leg2); m.basket.color.set(te.shoe); m.logo.color.set(te.logo || te.top2);
     }
     const piece = !!o.piece, mir = piece && G.mir; props.mir = mir;
-    const q0 = mir ? miroir(G.q, F) : G.q, M = poser(q0, F, e, G.t); tenir(e, M, F); mimer(G, e);
-    if (piece && !ch) { ch = Piece.creer(); scene.add(ch.R); }
-    sol.visible = !piece; if (ch) ch.R.visible = piece; const soir = piece && Scene3.soir(); if (ch) ch.heure(!!soir);
+    const q0 = mir ? miroir(G.q, F) : G.q, M = poser(q0, F, e, G.t); tenir(e, M, F, G.t); mimer(G, e);
+    const lieu = piece && (e.cuisine ? 'cuisine' : 'creer'); if (lieu && !lieux[lieu]) { const l = lieux[lieu] = Piece[lieu](); scene.add(l.R); scene.userData.env = null; }
+    for (const k in lieux) lieux[k].R.visible = k === lieu; const ch = lieux[lieu]; sol.visible = !piece; const soir = piece && Scene3.soir(); if (ch) ch.heure(!!soir);
     feux.cle.intensity = piece ? (soir ? 1.25 : 2.3) : 2.1; feux.cle.color.set(soir ? '#FFDCC4' : '#FFE6D0'); feux.contre.intensity = piece ? (soir ? .7 : .9) : 1.7; feux.contre.color.set(soir ? '#FFB98A' : '#FFE6D2'); feux.ciel.intensity = piece ? (soir ? .3 : .3) : .35; R.toneMappingExposure = piece ? (soir ? .8 : .78) : .95;
     const env = piece ? (soir ? .42 : .62) : 1; if (scene.userData.env !== env) { scene.userData.env = env; scene.traverse(x => { if (x.material && !x.material.isMeshBasicMaterial && !x.material.isShadowMaterial) x.material.envMapIntensity = env; }); }
     const px = Math.round(w), py = Math.round(h); const T = R.getSize(new THREE.Vector2()); if (T.x !== px || T.y !== py) R.setSize(px, py, false);
@@ -211,7 +235,7 @@ class Guide3D {
   }
   mirror(on) { this.mir = on; if (!this.o.piece) this.c.style.transform = on ? 'scaleX(-1)' : ''; }
   /* Points de vue : la caméra tourne, l'avatar reste au centre */
-  vues() { const e = this.e, r = Math.PI / 180; return (e.mur ? [['Profil', -100, .1], ['Autre profil', 104, .12], ['De dos', -140, .2]] : this.face ? [['Face', 13, .06], ['Trois quarts', -36, .12], ['Autre côté', 42, .16], ['De dos', 158, .14], ['D’en haut', 8, .52]] : [['Trois quarts', -58, .15], ['Profil', -90, .07], ['Presque face', -30, .2], ['Autre côté', 64, .14], ['D’en haut', -48, .56]]).filter((_, i) => !this.o.angles || !this.face || this.o.angles.includes(i)).map(([n, a, el]) => ({ n, az: a * r, el })); }
+  vues() { const e = this.e, r = Math.PI / 180; return (e.cuisine ? [['Face', 6, .13], ['Trois quarts', -30, .16], ['Autre côté', 32, .2], ['D’en haut', 10, .5]] : e.mur ? [['Profil', -100, .1], ['Autre profil', 104, .12], ['De dos', -140, .2]] : this.face ? [['Face', 13, .06], ['Trois quarts', -36, .12], ['Autre côté', 42, .16], ['De dos', 158, .14], ['D’en haut', 8, .52]] : [['Trois quarts', -58, .15], ['Profil', -90, .07], ['Presque face', -30, .2], ['Autre côté', 64, .14], ['D’en haut', -48, .56]]).filter((_, i) => !this.o.angles || !this.face || this.o.angles.includes(i)).map(([n, a, el]) => ({ n, az: a * r, el })); }
   angle() { const V = this.vues(); if (!this.o.piece) return this.face ? { az: .26, el: .07 } : { az: (this.e.mur ? -104 : -58) * Math.PI / 180, el: .16 }; const a = V[(this.vn || 0) % V.length], u = this.t - (this.vt || 0); return { ...a, az: a.az + (this.o.fixeVue ? 0 : Math.sin(u * .22) * .07) }; }
   vue(n, main) { const V = this.vues(); if (main) this.main = true; if (this.c.width && !this.sansFondu && !this.pause && !doux) { const f = this.f ||= document.createElement('canvas'); f.width = this.c.width; f.height = this.c.height; f.getContext('2d').drawImage(this.c, 0, 0); this.fondu = 1; } this.vn = (n + V.length) % V.length; this.vt = this.t; this.az = 0; this.draw(); return V[this.vn].n; }
   draw() {

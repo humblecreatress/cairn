@@ -1,7 +1,7 @@
 /* La chambre : décor 3D autour de l'avatar, qui reste au centre (0,0,0). 1 mètre = 10,6 unités.
    Chaque mur porte ses meubles et disparaît quand la caméra passe derrière lui. */
 const Piece = (() => {
-  const L = 31, H = 28, C = {}, tex = {};
+  const L = 31, H = 28, C = {}, tex = {}, ILOT = 9.2;   // ILOT : hauteur du plan de travail
   const M = (c, r = .75, o = {}) => C[c + r + (o.cle || '')] ??= new THREE.MeshStandardMaterial({ color: c, roughness: r, ...(({ cle, ...x }) => x)(o) });
   const toile = (w, h, f, rep) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; if (rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...rep); } return t; };
   const alea = s => () => (s = s * 16807 % 2147483647) / 2147483647;
@@ -105,5 +105,56 @@ const Piece = (() => {
       C.rai.opacity = soir ? 0 : .08; C.abat.emissiveIntensity = soir ? 1.5 : .12; C.amp.color.set(soir ? '#FFD88A' : '#F3E9D6'); lueur.forEach(l => l.intensity = soir ? 520 : 0); };
     return { R, murs, heure, voir(cam) { const p = cam.position; murs.n.visible = p.z > -L + 1; murs.s.visible = p.z < L - 1; murs.o.visible = p.x > -L + 1; murs.e.visible = p.x < L - 1; } };
   }
-  return { creer };
+  /* La cuisine : l'avatar cuisine derrière l'îlot, au centre. Même contrat que creer(). */
+  function cuisine() {
+    const L = 21, H = 27, R = new THREE.Group(), murs = {}, creme = M('#FAF4EA', .55), facade = M('#E4D3BE', .6), facade2 = M('#EBDDCB', .6), bois = M('#C39C7C', .6), fonce = M('#8A6650', .6), laiton = M('#C9A26B', .35, { metalness: .6, cle: 'l' }), noir = M('#3A2E28', .4), terre = M('#C68D76', .75);
+    const abat = new THREE.MeshStandardMaterial({ color: '#FFF1DA', roughness: .9, emissive: '#FFB765', emissiveIntensity: .15, side: 2 }), vueM = new THREE.MeshBasicMaterial({ toneMapped: false });
+    const carreaux = toile(512, 512, (g, w) => { g.fillStyle = '#EFE6DA'; g.fillRect(0, 0, w, w); const r = alea(3), n = 8, c = w / n; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { g.fillStyle = (x + y) % 2 ? `hsl(26 ${30 + r() * 8}% ${74 + r() * 4}%)` : `hsl(34 ${40 + r() * 10}% ${90 + r() * 4}%)`; g.fillRect(x * c + 1.5, y * c + 1.5, c - 3, c - 3); } }, [2.4, 2.4]);
+    const zellige = toile(512, 256, (g, w, h) => { g.fillStyle = '#F4ECE1'; g.fillRect(0, 0, w, h); const r = alea(12), n = 16, c = w / n; for (let y = 0; y < h / c; y++) for (let x = 0; x < n; x++) { g.fillStyle = `hsl(${24 + r() * 8} ${26 + r() * 14}% ${76 + r() * 9}%)`; g.fillRect(x * c + 1.2, y * c + 1.2, c - 2.4, c - 2.4); } }, [2, 1]);
+    const peint = toile(64, 512, (g, w, h) => { const d = g.createLinearGradient(0, 0, 0, h); d.addColorStop(0, '#ece4da'); d.addColorStop(.25, '#ffffff'); d.addColorStop(1, '#e6dacd'); g.fillStyle = d; g.fillRect(0, 0, w, h); });
+    const mur = new THREE.MeshStandardMaterial({ map: peint, color: '#F3E3D1', roughness: .95 });
+    const sol = new THREE.Mesh(new THREE.PlaneGeometry(L * 2, L * 2), new THREE.MeshStandardMaterial({ map: carreaux, roughness: .45 })); sol.rotation.x = -Math.PI / 2; sol.receiveShadow = true; R.add(sol);
+    for (const [k, x, z, ry] of [['n', 0, -L, 0], ['s', 0, L, Math.PI], ['o', -L, 0, Math.PI / 2], ['e', L, 0, -Math.PI / 2]]) { const g = murs[k] = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; R.add(g); plan(L * 2, H, mur, 0, H / 2, 0, 0, g).receiveShadow = true; }
+    const bocal = (g, x, y, z, c, h = 2, a = .62) => { cyl(a, a, h, M('#F3ECE2', .2), x, y + h / 2, z, g, 20); cyl(a * 1.02, a * 1.02, h * .62, M(c, .8), x, y + h * .32, z, g, 20); cyl(a * 1.08, a * 1.08, .32, bois, x, y + h + .14, z, g, 20); };
+    const porte = (g, x, y, w, h, z, m = facade2) => { boite(w - .25, h, .3, .1, m, x, y, z, g, 0, 2); boite(1.5, .24, .3, .1, laiton, x, y + h / 2 - .8, z + .28, g, 0, 2); };
+    /* --- mur du fond : plan de travail, four et hotte, fenêtre, étagères, frigo --- */
+    { const g = murs.n;
+      boite(29, 8, 5.8, .2, facade, -5.8, 4.4, 3.1, g, 0, 2); boite(29, .8, 5.2, .1, fonce, -5.8, .4, 3, g, 0, 2); boite(29.6, .6, 6.5, .2, M('#D9BD9F', .5), -5.8, 8.8, 3.3, g, 0, 3);
+      for (const x of [-17.6, -13.2, -.2, 4.2]) porte(g, x, 4.7, 4.3, 7, 6); boite(3.6, 3, .3, .1, facade2, 7.3, 6.6, 6, g, 0, 2);
+      boite(6.6, 6.9, .4, .25, noir, -6.7, 4.7, 6, g, 0, 3); boite(5.2, 3.6, .2, .2, M('#6B5548', .2), -6.7, 4.2, 6.25, g, 0, 2); boite(5.2, .3, .4, .12, laiton, -6.7, 6.9, 6.4, g, 0, 2); boite(6, .12, 4.6, .05, noir, -6.7, 9.16, 3.3, g, 0, 2);
+      plan(29, 4.6, new THREE.MeshStandardMaterial({ map: zellige, roughness: .3 }), -5.8, 11.4, .08, 0, g);
+      boite(6.4, 2.2, 4.4, .4, creme, -6.7, 18.6, 2.3, g, 0, 3); boite(3, 7.4, 2.8, .3, creme, -6.7, 23.4, 1.6, g, 0, 3); boite(6.5, .3, 4.5, .1, laiton, -6.7, 17.6, 2.3, g, 0, 2);
+      for (const y of [15.2, 19.6]) boite(9.4, .45, 2.6, .12, bois, -15.4, y, 1.4, g, 0, 2);
+      [['#E8B25C', 2.2], ['#B9674B', 1.8], ['#8C9A78', 2.4], ['#F1D9A8', 1.9], ['#7D5C4B', 2.2]].forEach(([c, h], i) => bocal(g, -19 + i * 1.75, 15.4, 1.5, c, h));
+      for (let i = 0; i < 4; i++) cyl(1.15, .7, .5, [creme, terre][i % 2], -18.2, 20.1 + i * .34, 1.5, g); cyl(.7, .6, 1.3, terre, -15.2, 20.5, 1.5, g); cyl(.95, .7, 1.5, creme, -12.5, 20.6, 1.5, g); feuillage(g, -12.5, 21.2, 1.5, 9, .42, undefined, 6);
+      plan(11, 10.4, vueM, 4.2, 18.8, .1, 0, g); for (const x of [-1.3, 4.2, 9.7]) boite(.6, 11, .8, .12, creme, x, 18.8, .3, g, 0, 2); for (const y of [13.5, 24.1]) boite(11.8, .6, .8, .12, creme, 4.2, y, .3, g, 0, 2); boite(12.8, .5, 2.2, .15, creme, 4.2, 13.2, 1, g, 0, 2);
+      for (const [x, k] of [[.4, 9], [3.6, 4], [7.6, 14]]) { cyl(.75, .55, 1.3, terre, x, 14.1, 1.3, g, 20); feuillage(g, x, 14.6, 1.3, 9, .36, ['#7F9468', '#94A77C', '#6E8159'], k); }
+      cyl(.22, .22, 3.2, laiton, 4.2, 10.6, 1.6, g); boite(.4, .4, 2.6, .2, laiton, 4.2, 12.1, 2.7, g, 0, 2); boite(5, .1, 3.6, .05, M('#CFC2B2', .3, { metalness: .5, cle: 'o' }), 4.2, 9.14, 3.6, g, 0, 2);
+      cyl(1, .85, 2.4, creme, -12.2, 10.3, 2.6, g); for (const [a, c] of [[-.5, bois], [0, fonce], [.45, bois]]) { const t = cyl(.12, .12, 3.4, c, -12.2 + a, 12.2, 2.6, g, 10); t.rotation.z = -a * .4; } boite(3.4, 4.6, .4, .3, bois, -16.4, 11.4, 1, g, 0, 3).rotation.x = -.12;
+      boite(8, 20.4, 6.4, 1, M('#D9A593', .35), 14.6, 10.8, 3.5, g, 0, 7); boite(7.6, .14, .3, .05, M('#B98674', .5), 14.6, 14.2, 6.72, g, 0, 1); for (const [y, h] of [[16, 2], [11.4, 3.2]]) boite(.4, h, .6, .15, laiton, 11.7, y, 6.95, g, 0, 2); cyl(1.7, 1.2, 1.5, M('#EBDFCF', .8), 14.6, 21.7, 3.4, g); feuillage(g, 14.6, 22, 3.4, 10, .6, undefined, 15);
+      for (const [x, y, c] of [[13.6, 17.8, '#FBF3EA'], [16, 12, '#E8C27C']]) boite(1.6, 2, .1, .03, M(c, .9), x, y, 6.78, g, 0, 1);
+      ombre(31, 9, -5.8, 4, g); ombre(10, 9, 14.6, 4, g);
+    }
+    /* --- murs de côté --- */
+    { const g = murs.o; boite(13, 21, 4.6, .3, bois, -6, 10.6, 2.4, g, 0, 3); for (const y of [4.4, 9.4, 14.4]) boite(12, 4.4, .2, .05, M('#A98468', .8), -6, y + .3, 4.66, g, 0, 1); [4.4, 9.4, 14.4].forEach((y, j) => { for (let i = 0; i < 5; i++) bocal(g, -10.4 + i * 2.2, y - 1.7, 5.2, ['#E8B25C', '#8C9A78', '#B9674B', '#F1D9A8', '#7D5C4B'][(i + j * 2) % 5], 2 + (i * j % 3) * .4, .7); boite(12, .3, 1.6, .08, bois, -6, y - 1.85, 5.3, g, 0, 1); });
+      cadre(6.4, 8, (c, w, h) => pierres(c, w, h, '#F3EDE4', ['#8F6E5A', '#D6A595', '#E3C39C', '#E9D8C5']), 9, 17, .4, 0, g); cyl(2.2, 1.7, 4, M('#EBDFCF', .8), 9, 2, 4, g); feuillage(g, 9, 3.8, 4, 16, 1.4, undefined, 11); ombre(15, 7, -6, 3.4, g); }
+    { const g = murs.e; cadre(8, 10, (c, w, h) => mont(c, w, h, ['#F0D6BE', '#F8E9D3'], [['#D9B39B', .62, .3, 3], ['#B48872', .78, .24, 8], ['#7D5C4B', .95, .2, 21]], [.66, .27, .09, '#FFF3DC']), 2, 17.4, .4, 0, g); cyl(4.6, 4.6, .5, M('#D9BD9F', .5), 2, 7.8, 5.6, g, 48); cyl(.5, .8, 7.4, fonce, 2, 3.8, 5.6, g); cyl(2.4, 2.6, .4, fonce, 2, .3, 5.6, g); cyl(1.6, 1, 1, terre, 2, 8.6, 5.6, g); for (const [x, z, c] of [[1.4, 5.4, '#D9663F'], [2.5, 5.3, '#E8B25C'], [2, 6.2, '#D9663F']]) { const o = new THREE.Mesh(new THREE.SphereGeometry(.62, 16, 12), M(c, .55)); o.position.set(x, 9.4, z); g.add(o); }
+      for (const x of [-5, 9]) { boite(4, .6, 4, .3, M('#E3C39C', .9), x, 4.9, 6, g, 0, 3); for (const a of [-1.4, 1.4]) for (const b of [-1.4, 1.4]) cyl(.18, .14, 4.7, fonce, x + a, 2.35, 6 + b, g, 10); } ombre(20, 11, 2, 5.6, g); }
+    const plaf = new THREE.Mesh(new THREE.PlaneGeometry(L * 2, L * 2), new THREE.MeshStandardMaterial({ color: '#FBF5EC', roughness: 1, emissive: '#A6937F', emissiveIntensity: .3 })); plaf.rotation.x = Math.PI / 2; plaf.position.y = H; R.add(plaf);
+    /* --- îlot, dans la pièce --- */
+    const il = new THREE.Group(); R.add(il); boite(25, 8, 5, .25, facade, 0, 4.4, 5.3, il, 0, 3); boite(24.4, .8, 4.6, .1, fonce, 0, .4, 5.3, il, 0, 1); for (let i = -2; i <= 2; i++) boite(4.5, 6.6, .3, .12, facade2, i * 4.85, 4.7, 7.8, il, 0, 2); boite(26.4, .6, 6.7, .22, M('#D9BD9F', .5), 0, ILOT - .3, 5.05, il, 0, 4); ombre(28, 9, 0, 5.2, il);
+    boite(6.4, .1, 4.6, .05, noir, -.7, ILOT + .05, 5, il, 0, 2);
+    boite(5.6, .4, 3.4, .15, bois, -8, ILOT + .2, 5.2, il, 0, 3).rotation.y = .12; const boule = (r, c, x, y, z) => { const o = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), M(c, .4)); o.position.set(x, y, z); o.receiveShadow = true; il.add(o); return o; };
+    for (const [x, z] of [[-9.4, 4.9], [-8.2, 4.4], [-8.7, 5.9]]) { boule(.62, '#D9502F', x, ILOT + .95, z).scale.y = .88; cyl(.05, .05, .25, M('#7F9468', .7), x, ILOT + 1.55, z, il, 8); } boite(.28, .16, 2.6, .05, M('#D8CBBB', .35, { metalness: .5, cle: 'o' }), -6.5, ILOT + .5, 5, il, 0, 1);
+    { const f = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.7, 1.1, 20, 1, false, 0, .9), M('#F0CC7C', .6)); f.position.set(6.2, ILOT + .85, 4.7); f.rotation.y = -.5; il.add(f); boite(4, .3, 2.8, .12, bois, 6.9, ILOT + .15, 5.4, il, 0, 2); }
+    cyl(.55, .6, 2.1, M('#93A06F', .25), 10.4, ILOT + 1.05, 4.4, il); cyl(.2, .5, .7, M('#93A06F', .25), 10.4, ILOT + 2.4, 4.4, il); cyl(.23, .23, .4, bois, 10.4, ILOT + 2.9, 4.4, il); cyl(1, .75, 1.5, terre, -11.6, ILOT + .75, 4.6, il); feuillage(il, -11.6, ILOT + 1.2, 4.6, 13, .42, ['#7F9468', '#94A77C', '#6E8159'], 21);
+    /* suspensions */
+    for (const x of [-7.4, 7.4]) { cyl(.05, .05, 5, noir, x, 24.6, 5, il, 8); const a = cyl(.5, 2, 1.8, abat, x, 21.4, 5, il); a.receiveShadow = false; cyl(.3, .3, .5, laiton, x, 22.5, 5, il); }
+    const lueur = [new THREE.PointLight('#FFB266', 0, 50, 1.6), new THREE.PointLight('#FFB266', 0, 50, 1.6)]; lueur[0].position.set(-7.4, 19.5, 5); lueur[1].position.set(7.4, 19.5, 5); R.add(...lueur);
+    Object.values(murs).forEach(fondre); fondre(il);
+    const vues = {}; let etat = null;
+    const heure = soir => { if (etat === soir) return; etat = soir; vueM.map = vues[soir] ??= toile(512, 480, (g, w, h) => soir ? mont(g, w, h, ['#4E4149', '#8A6B68', '#D9A48F'], [['#7F6660', .66, .32, 3], ['#634D49', .8, .26, 17], ['#463733', .97, .16, 7]], [.76, .2, .035, '#FFF4D6']) : mont(g, w, h, ['#D5DFE0', '#EFE8DC', '#FBEBD9'], [['#DCCDBE', .62, .34, 3], ['#C4AE9A', .77, .28, 17], ['#A9AE8E', .93, .18, 7], ['#8C9674', 1.0, .1, 29]], [.72, .2, .05, '#FFFBEA'])); vueM.needsUpdate = true; abat.emissiveIntensity = soir ? 1.5 : .3; lueur.forEach(l => l.intensity = soir ? 170 : 0); };
+    return { R, murs, heure, voir(cam) { const p = cam.position; murs.n.visible = p.z > -L + 1; murs.s.visible = p.z < L - 1; murs.o.visible = p.x > -L + 1; murs.e.visible = p.x < L - 1; } };
+  }
+  return { creer, cuisine, tache };
 })();

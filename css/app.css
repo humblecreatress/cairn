@@ -157,3 +157,7 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .note .btn.b2{background:var(--card)}.lien{padding-block:10px}
 @media(min-width:860px){.tu.x4>.choix.deux{grid-template-columns:repeat(3,1fr)}}
+
+img.plat{object-fit:cover;border-radius:18px;display:block;background:var(--fill)}.rec img.plat{width:60px;height:60px}.plats img.plat{width:100%;aspect-ratio:4/3;height:auto;border-radius:14px}.diner img.plat{width:104px;height:104px;flex:none}
+.photo{margin:0}.photo img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:22px;display:block}.photo figcaption{font-size:12px;opacity:.75;margin-top:6px}.photo a{color:inherit}
+.source{display:grid;gap:10px;background:var(--fill);border-radius:22px;padding:14px}

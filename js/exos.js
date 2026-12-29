@@ -112,6 +112,7 @@ const EXOS = {
     k: [{ h: [0, 15], s: [-52, 15], a: [-20, 32], b: [2, 8], f: [40, 7], g: [36, 7], d: 6, w: .3, l: 'Souffle' }, { h: [0, 15], s: [-52, 15], c: 7, a: [-20, 38], b: [2, 8], f: [40, 7], g: [36, 7], d: 4, w: .3, l: 'Inspire' }],
     q: ['Une main sur le ventre', 'Inspire 4 secondes par le nez', 'Souffle 6 secondes, sans forcer'], x: 'C’est la fin de l’effort : savoure.' },
   salut: { n: 'Salut', v: 'f', cache: 1, s: [1, 1], k: [{ a: [50, 170], b: [-23, 86], d: .5, w: .1 }, { a: [66, 160], b: [-23, 87], h: [0, 89], d: .5, w: .1 }] },
+  cuisine: { n: 'En cuisine', v: 'f', cache: 1, cuisine: 1, s: [1, 1], k: [{ a: [16, 97], b: [-16, 97], h: [-1, 88], d: 2.2, w: .3 }, { a: [16, 97], b: [-16, 97], h: [1, 89], d: 2.2, w: .3 }] },
   repos: { n: 'Repos', v: 'f', cache: 1, s: [1, 1], k: [{ a: [16, 97], b: [-16, 97], h: [0, 87], d: 1.4, w: .1 }, { a: [16, 100], b: [-16, 100], h: [0, 89], d: 1.4, w: .1 }] },
   victoire: { n: 'Victoire', v: 'f', cache: 1, s: [1, 1], k: [{ a: [48, 182], b: [-48, 182], h: [0, 82], d: .45, w: 0 }, { a: [40, 194], b: [-40, 194], h: [0, 96], f: [12, 14], g: [-12, 14], d: .35, w: 0 }] }
 };
