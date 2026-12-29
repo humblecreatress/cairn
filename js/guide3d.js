@@ -216,7 +216,7 @@ class Guide3D {
     this.run = now => {
       if (!c.isConnected && this.last) return; const dt = this.last ? Math.min(.1, (now - this.last) / 1000) : 0;
       if (this.last && dt > .036) { if (++this.lent > 40 && this.q2 > 1) { this.q2 = Math.max(1, this.q2 - .5); this.lent = 0; } } else this.lent = Math.max(0, this.lent - 1);
-      this.last = now; if (!this.pause) { this.t += dt; const b = c.getBoundingClientRect(); if (b.bottom > 0 && b.top < innerHeight) this.draw(); } this.raf = requestAnimationFrame(this.run);
+      this.last = now; if (!this.pause) { this.t += dt * (this.vit || 1); const b = c.getBoundingClientRect(); if (b.bottom > 0 && b.top < innerHeight) this.draw(); } this.raf = requestAnimationFrame(this.run);
     };
     if (o.ex) this.set(o.ex); if (!o.fixe) this.raf = requestAnimationFrame(this.run); else if (!c.clientWidth) requestAnimationFrame(() => this.draw());
   }

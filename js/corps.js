@@ -49,7 +49,7 @@ class Perso {
     }
   }
   voir(g) { this.i = g; this.box.dataset.d = g instanceof Guide ? 2 : 3; }
-  poser(g) { this.voir(g); g.pause = this._p; g.mirror(this._m); }
+  poser(g) { this.voir(g); g.pause = this._p; g.vit = this._v || 1; g.mirror(this._m); }
   set(id) { this.id = id; this.i?.set(id); }
   tourne() { const i = this.i; return i?.vue ? i.vue((i.vn || 0) + 1, true) : ''; }
   mirror(x) { this._m = x; this.i?.mirror(x); }
@@ -57,6 +57,10 @@ class Perso {
   draw() { this.i?.draw(); }
   get pause() { return this._p; } set pause(x) { this._p = x; if (this.i) this.i.pause = x; }
   get t() { return this.i ? this.i.t : this._t || 0; } set t(x) { this._t = x; if (this.i) this.i.t = x; }
+  get total() { return this.k.reduce((s, x) => s + x.d + x.w, 0); }
+  get reps() { return this.i?.reps || 0; }
+  set vit(v) { this._v = v; if (this.i) this.i.vit = v; }                    /* 1 = vitesse d'origine */
+  zero() { this.t = 0; if (this.i) { this.i.vt = 0; this.i.reps = 0; this.i.phase = -1; } }
   get k() { return EXOS[this.id || this.o.ex].k.map(x => ({ d: x.d ?? 1.5, w: x.w ?? .25 })); }
 }
 

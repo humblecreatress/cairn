@@ -69,7 +69,7 @@ class Guide {
     this.run = now => {
       if (!this.svg.isConnected && this.last) return;   // s'arrête tout seul quand l'écran change
       const dt = this.last ? Math.min(.1, (now - this.last) / 1000) : 0; this.last = now;
-      if (!this.pause) { this.t += dt; this.draw(); }
+      if (!this.pause) { this.t += dt * (this.vit || 1); this.draw(); }
       this.raf = requestAnimationFrame(this.run);
     };
     if (o.ex) this.set(o.ex);

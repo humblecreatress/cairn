@@ -63,9 +63,13 @@ const PLAYLIST = 'https://music.apple.com/fr/playlist/run-muscu-musique-pour-cou
 /* Bips et musique : sur iPhone, un son de page peut couper Apple Music. On se déclare comme son d'accompagnement, et si ça ne suffit pas
    sur cet appareil, le test de la feuille « Musique et sons » essaie les autres façons de faire et garde celle qui marche. */
 const MIX = ['ambient', 'transient', 'auto'];
-const mixer = () => { try { if (navigator.audioSession) navigator.audioSession.type = MIX[S.regl.mix || 0] || 'ambient'; } catch {} }; mixer();
+const mixer = () => { try { if (navigator.audioSession) navigator.audioSession.type = S.regl.micro ? 'play-and-record' : MIX[S.regl.mix || 0] || 'ambient'; } catch {} }; mixer();
 let actx; const son = (f = 660, d = .12, q = 0) => { if (!S.regl.son) return; try { if (!actx) mixer(); actx ??= new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + q; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.25, t + .015); g.gain.exponentialRampToValueAtTime(.0001, t + d); o.connect(g).connect(actx.destination); o.start(t); o.stop(t + d + .05); } catch {} };
-const dire = t => { if (!S.regl.voix) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'fr-FR'; speechSynthesis.speak(u); } catch {} };
+/* La voix parle phrase par phrase : certains téléphones coupent les longs textes */
+const parle = () => { try { return speechSynthesis.speaking || speechSynthesis.pending; } catch { return false; } };
+const taire = () => { try { if (parle()) speechSynthesis.cancel(); } catch {} };
+const dire = t => { if (!S.regl.voix || !t) return; try { taire(); const V = speechSynthesis.getVoices().filter(v => /^fr[-_]FR/i.test(v.lang)), v = V.find(v => /premium|enhanced|amélior|natural/i.test(v.name + v.voiceURI)); for (const m of t.match(/[^.!?]+[.!?]*/g) || []) { const x = m.trim(); if (!x) continue; const u = new SpeechSynthesisUtterance(x); u.lang = 'fr-FR'; if (v) u.voice = v; u.rate = .98; speechSynthesis.speak(u); } } catch {} };
+const dureeVoix = t => S.regl.voix && t ? Math.ceil(t.length / 13) + 2 : 0;
 const teinte = k => { const t = k[0] === 't' && TENUES[k.slice(2)]; return t ? `<i aria-hidden="true" style="flex:none;width:28px;height:28px;border-radius:50%;box-shadow:inset 0 0 0 1px #0002;background:linear-gradient(${t.top} 50%,${t.leg} 50%)"></i>` : ''; };
 const look = () => ({ look: S.profil?.guide || S.quiz.guide || 'moi', tenue: S.regl.tenue, acc: S.regl.acc });
 const G = (box, ex, o = {}) => new Perso(box, { ...look(), ex, ...o });
@@ -84,7 +88,7 @@ const cetteSemaine = () => { const l = +lundi(); return S.hist.filter(h => h.t >
 const dose = b => (b.n > 1 ? b.n + ' × ' : '') + (b.s ? b.s + ' s' : b.r + ' reps') + (EXOS[b.id].uni ? ' par côté' : '');
 function ouvrirDlg(h, apres) { dlg.innerHTML = `<div class="pile"><div class="ligne" style="justify-content:flex-end;margin-bottom:-56px;pointer-events:none"><button class="rond d" data-x style="pointer-events:auto;z-index:2" aria-label="Fermer">${ic('croix')}</button></div>${h}</div>`; dlg.querySelector('[data-x]').onclick = () => dlg.close(); if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; apres && apres(); }
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
-dlg.addEventListener('close', () => dlg.replaceChildren());
+dlg.addEventListener('close', () => { dlg.replaceChildren(); if (jeu?.pause === 'auto') reprendre(); });
 
 /* ---------- Test de départ ---------- */
 function accueil() {
@@ -219,7 +223,7 @@ function detail(n) {
 }
 function fiche(id, retour) {
   const x = EXOS[id];
-  ouvrirDlg(`<div style="padding-right:52px"><h2>${x.n}</h2><p class="soft">${x.m}. Matériel : ${x.kit}.</p></div><div class="demo piece"><div class="p3" id="d"></div></div><ul class="conseils">${x.q.map(q => `<li>${ic('ok')}${q}</li>`).join('')}</ul><p class="note">${x.x}</p>${retour ? `<button class="btn b2" id="rt">${ic('retour')}Retour à la séance</button>` : ''}`, () => { chambre($('#d'), id, { auto: 1, marge: { h: 14, b: 14 } }); if (retour) $('#rt').onclick = retour; });
+  ouvrirDlg(`<div style="padding-right:52px"><h2>${x.n}</h2><p class="soft">${x.m}. Matériel : ${x.kit}.</p></div><div class="demo piece"><div class="p3" id="d"></div></div><ul class="conseils">${x.q.map(q => `<li>${ic('ok')}${q}</li>`).join('')}</ul>${COACH[id] ? `<p><b>${COACH[id].m}</b> ${COACH[id].e}</p>` : ''}<p class="note">${x.x}</p>${retour ? `<button class="btn b2" id="rt">${ic('retour')}Retour à la séance</button>` : ''}`, () => { chambre($('#d'), id, { auto: 1, marge: { h: 14, b: 14 } }); if (retour) $('#rt').onclick = retour; });
 }
 
 /* ---------- Aujourd'hui : tout ce qui compte, en une grille ---------- */
@@ -251,30 +255,86 @@ function aujourdhui() {
 /* ---------- Séance ---------- */
 let eveil = null;
 const garderEcran = async on => { try { if (on) eveil = await navigator.wakeLock?.request('screen'); else { await eveil?.release(); eveil = null; } } catch {} };
-document.addEventListener('visibilitychange', () => { if (!document.hidden && jeu) garderEcran(true); });
+document.addEventListener('visibilitychange', () => { if (!jeu) return; if (document.hidden) pauser('auto'); else { garderEcran(true); if (jeu.pause === 'auto' && !dlg.open) reprendre(); } });
+/* Mains libres : tout s'enchaîne seul, sauf réglage contraire */
+const RYTHMES = { lent: 1.35, normal: 1.12, vif: .95 };
+const auto = () => S.regl.auto !== false, place = () => S.regl.place || 15, rythme = () => RYTHMES[S.regl.rythme] || RYTHMES.normal;
+function pauser(q) { if (!jeu?.fin || jeu.pause) return; jeu.reste = jeu.fin - Date.now(); jeu.pause = q; if (jeu.g) jeu.g.pause = true; taire(); jeu.maj?.(); }
+function reprendre() { if (!jeu?.pause) return; jeu.fin = Date.now() + jeu.reste; jeu.pause = false; if (jeu.g) jeu.g.pause = false; jeu.maj?.(); }
+const plusTemps = () => { if (!jeu?.fin) return; if (jeu.pause) jeu.reste += 15000; else jeu.fin += 15000; jeu.tot += 15; };
+
+/* Commandes vocales : le téléphone transcrit, on ne garde que quelques mots simples */
+const ORDRES = [['repete', /\b(repete|conseils?|explique)\b/], ['attends', /\b(attends?|encore|plus de temps)\b/], ['reprends', /\b(reprends?|reprendre|continue|c est parti|demarre)\b/], ['pause', /\b(pause|stop)\b/], ['suivant', /\b(fini|finie|finit|termine|suivant|suivante|c est bon)\b/]];
+const ordreDe = t => { const m = t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').slice(-4).join(' '); return (ORDRES.find(o => o[1].test(m)) || [])[0]; };
+const Reco = window.SpeechRecognition || window.webkitSpeechRecognition;
+const oreille = { on: false, dernier: 0,
+  lance(suite, rate) {
+    this.stop(); if (!Reco) return rate?.('absent'); this.on = true; this.suite = suite; this.rate = rate; mixer();
+    const x = this.r = new Reco(); x.lang = 'fr-FR'; x.continuous = true; x.interimResults = true;
+    x.onstart = () => { this.pret = true; majMic(); };
+    x.onresult = e => { if (x !== this.r || parle() || Date.now() - this.dernier < 1500) return; const t = e.results[e.results.length - 1][0].transcript, o = ordreDe(t), n = t.match(/\d+/); if (!o && !n) return; if (this.suite(o, n && +n[0]) === false) return; this.dernier = Date.now(); try { x.abort(); } catch {} };
+    x.onerror = e => { if (x === this.r && ['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'].includes(e.error)) { const f = this.rate; this.stop(); f?.(e.error); } };
+    x.onend = () => { if (x === this.r && this.on) setTimeout(() => { if (x === this.r && this.on && !document.hidden) try { x.start(); } catch {} }, 250); };
+    try { x.start(); } catch { this.stop(); rate?.('refus'); }
+  },
+  stop() { const x = this.r; this.on = this.pret = false; this.r = null; try { x?.abort(); } catch {} } };
+document.addEventListener('visibilitychange', () => { if (!document.hidden && oreille.on) try { oreille.r.start(); } catch {} });
+const majMic = () => { const e = $('#mic'); if (e) e.hidden = !(oreille.on && oreille.pret); };
+const ecouter = () => { if (S.regl.micro) oreille.lance(ordre, () => { S.regl.micro = false; mixer(); sauver(); majMic(); toast('Micro indisponible, la séance s’enchaîne toute seule'); }); };
+function ordre(o, n) {
+  if (!jeu || dlg.open) return false;
+  if (jeu.ph === 'res') { if (n != null && n <= 60) { jeu.note(n); return; } if (o === 'suivant') { $('#act').click(); return; } return false; }
+  if (!o || jeu.ph === 'fin') return false;
+  if (o === 'pause') pauser('main'); else if (o === 'attends') { if (jeu.ph === 'go') return false; plusTemps(); } else if (o === 'repete') jeu.redire?.();
+  else if (o === 'reprends') { if (jeu.pause) reprendre(); else if (jeu.ph !== 'go' || !jeu.fin) jeu.suite?.(); else return false; }
+  else if (jeu.pause) return false; else jeu.suite?.();
+  toast({ pause: 'En pause', attends: '15 secondes de plus', repete: 'Je répète', reprends: 'On y va', suivant: 'Compris' }[o]);
+}
 function demarrer(n, court) { const blocs = seance(n, S, court); S.cur = { n, court, blocs, i: 0, k: 0, cote: 0, min: duree(blocs, S) }; sauver(); jouer(); }
-function jouer() { if (dlg.open) dlg.close(); nav.hidden = true; son(1, .01); jeu = { ph: 'go', fin: 0, reste: 0, pause: false }; garderEcran(true); scrollTo(0, 0); bloc(); boucle(); }
-function quitter() { jeu = null; garderEcran(false); try { speechSynthesis.cancel(); } catch {} vue = 'auj'; ouvrir(); }
+function jouer() { if (dlg.open) dlg.close(); nav.hidden = true; son(1, .01); jeu = { ph: 'go', fin: 0, reste: 0, pause: false }; garderEcran(true); scrollTo(0, 0); ecouter(); bloc(); boucle(); }
+function quitter() { jeu = null; oreille.stop(); mixer(); garderEcran(false); taire(); vue = 'auj'; ouvrir(); }
 let tic;
-function boucle() { clearInterval(tic); tic = setInterval(() => { if (!jeu) return clearInterval(tic); if (jeu.pause || !jeu.fin) return; const r = (jeu.fin - Date.now()) / 1000, a = Math.ceil(r); if (a !== jeu.aff) { jeu.aff = a; if (a <= 3 && a > 0) { son(620, .09); if (!calme) document.querySelector('#tps')?.animate([{ transform: 'scale(1.22)' }, { transform: 'none' }], { duration: 420, easing: 'ease-out' }); } const e = $('#tps'); if (e) e.textContent = Math.max(0, a); } const j = $('#jg'); if (j) j.style.transform = `scaleX(${Math.max(0, r / jeu.tot)})`; if (r <= 0) { jeu.fin = 0; const f = jeu.apres; son(920, .25); try { navigator.vibrate?.(180); } catch {} f(); eclat(); } }, 100); }
-const minuteur = (s, apres) => { jeu.tot = s; jeu.fin = Date.now() + s * 1000; jeu.apres = apres; jeu.aff = null; jeu.pause = false; };
+function boucle() { clearInterval(tic); tic = setInterval(() => { if (!jeu) return clearInterval(tic); if (jeu.pause || !jeu.fin) return; const r = (jeu.fin - Date.now()) / 1000, a = Math.ceil(r); if (a !== jeu.aff) { jeu.aff = a; if (a <= 3 && a > 0) { son(620, .09); if (!calme) document.querySelector('#tps')?.animate([{ transform: 'scale(1.22)' }, { transform: 'none' }], { duration: 420, easing: 'ease-out' }); } const e = $('#tps'); if (e) e.textContent = Math.max(0, a); } const j = $('#jg'); if (j) j.style.transform = `scaleX(${Math.max(0, r / jeu.tot)})`; jeu.tic?.(jeu.tot - r); if (r <= 0) { jeu.fin = 0; const f = jeu.apres; son(920, .25); try { navigator.vibrate?.(180); } catch {} f(); eclat(); } }, 100); }
+const minuteur = (s, apres) => { jeu.tot = s; jeu.fin = Date.now() + s * 1000; jeu.apres = apres; jeu.aff = null; jeu.pause = false; jeu.tic = null; };
 function cadre(b, scene, corps) {
   const C = S.cur; zone(C.n);
-  app.innerHTML = `<section class="jeu"><div class="piece"><div id="p" class="p3"></div></div><div class="qhaut"><button class="rond" id="q" aria-label="Quitter, la séance reste en mémoire">${ic('croix')}</button><div class="barres" role="img" aria-label="Bloc ${C.i + 1} sur ${C.blocs.length}">${C.blocs.map((_, i) => `<i class="${i < C.i ? 'f' : i === C.i ? 'c' : ''}"></i>`).join('')}</div><button class="rond" id="mus" aria-label="Musique et sons">${ic('musique')}</button></div>
-  <p class="geste" id="geste">${scene}</p><div class="jbas">${corps}</div></section>`;
+  app.innerHTML = `<section class="jeu"><div class="piece"><div id="p" class="p3"></div></div><div class="qhaut"><button class="rond" id="q" aria-label="Quitter, la séance reste en mémoire">${ic('croix')}</button><div class="barres" role="img" aria-label="Bloc ${C.i + 1} sur ${C.blocs.length}">${C.blocs.map((_, i) => `<i class="${i < C.i ? 'f' : i === C.i ? 'c' : ''}"></i>`).join('')}</div><button class="rond" id="mus" aria-label="Réglages de séance">${ic('musique')}</button></div>
+  <p class="geste" id="geste">${scene}</p><div class="jbas">${corps}<p class="soft petit" id="mic" hidden>Je t’écoute : « fini », « pause », « reprends », « attends », « répète ».</p></div></section>`;
   const f = $('.jeu'), k = $('.jbas'), m = () => f.style.setProperty('--b', k.offsetHeight + 10 + 'px'); m(); if (window.ResizeObserver) new ResizeObserver(m).observe(k); f.style.setProperty('--h', '116px');
-  $('#q').onclick = () => { toast('Séance gardée en mémoire'); sauver(); quitter(); }; $('#mus').onclick = sons;
+  $('#q').onclick = () => { toast('Séance gardée en mémoire'); sauver(); quitter(); }; $('#mus').onclick = () => { pauser('auto'); sons(); }; majMic();
 }
 /* Où en est l’effort : le visage du guide s’en sert */
-const effort = () => { if (!jeu) return {}; if (jeu.ph === 'repos') return { repos: 1, depuis: jeu.fin ? jeu.tot - (jeu.fin - Date.now()) / 1000 : 9 }; const b = S.cur?.blocs[S.cur.i]; return { fatigue: !b ? 0 : b.s ? (jeu.fin ? 1 - (jeu.fin - Date.now()) / 1000 / jeu.tot : 0) : (jeu.g?.reps || 0) / (b.r || 10) }; };
+const effort = () => { if (!jeu || jeu.ph === 'place') return {}; if (jeu.ph === 'repos') return { repos: 1, depuis: jeu.fin ? jeu.tot - (jeu.fin - Date.now()) / 1000 : 9 }; const b = S.cur?.blocs[S.cur.i]; return { fatigue: !b ? 0 : b.s ? (jeu.fin ? 1 - (jeu.fin - Date.now()) / 1000 / jeu.tot : 0) : (jeu.g?.reps || 0) / (b.r || 10) }; };
 const scene3 = (id, o = {}) => chambre($('#p'), id, { auto: 1, humeur: effort, marge: () => { const k = document.querySelector('.jbas'), l = innerWidth >= 900 && innerHeight >= 600; return l ? { h: 118, b: 24, d: 430 } : { h: 116, b: (k?.offsetHeight || 300) + 14 }; }, ...o });
+const inter = (id, on, t, d) => `<label class="lien"><span class="g">${t}<br><span class="soft petit" style="font-weight:400">${d}</span></span><input class="inter" type="checkbox" role="switch" id="${id}" ${on ? 'checked' : ''}></label>`;
+const choix = (k, t, L, v) => `<p class="petit"><b>${t}</b></p><div class="seg" role="group" aria-label="${t}">${L.map(([a, b]) => `<button data-rg="${k}" data-v="${a}" aria-pressed="${a === v}">${b}</button>`).join('')}</div>`;
+/* Essai du micro : on ne garde les commandes vocales que si elles marchent sur cet appareil */
+function essaiMicro() {
+  const E = $('#mic-e'), sw = $('#sw-mic'); let delai;
+  const non = (h, t) => { clearTimeout(delai); oreille.stop(); S.regl.micro = false; mixer(); sauver(); if (!E.isConnected) return; sw.checked = false; E.innerHTML = `<h3>${h}</h3><p class="petit">${t}</p>`; };
+  E.hidden = false; taire(); S.regl.micro = true; E.innerHTML = '<h3>Autorise le micro, puis dis « fini »</h3><p class="petit">C’est ton téléphone qui transcrit, via Apple ou Google selon l’appareil. Cairn n’enregistre rien.</p>';
+  delai = setTimeout(() => non('Je n’entends rien', 'Souvent, l’iPhone n’autorise pas la reconnaissance vocale dans une appli ajoutée à l’écran d’accueil. L’enchaînement automatique, lui, marche sans micro.'), 20000);
+  oreille.lance(o => { if (!E.isConnected) { clearTimeout(delai); oreille.stop(); return false; } if (o !== 'suivant') return false; clearTimeout(delai);
+    E.innerHTML = '<h3>C’est entendu. Ta musique joue toujours ?</h3><div class="ligne"><button class="btn b2 g" id="mo">Oui, ou pas de musique</button><button class="btn b2 g" id="mn">Non, elle s’est arrêtée</button></div>';
+    $('#mo').onclick = () => { oreille.stop(); S.regl.micro = true; sauver(); E.innerHTML = '<h3>Commandes vocales prêtes</h3><p class="petit">Le micro ne s’ouvre que pendant la séance.</p>'; if (jeu) ecouter(); };
+    $('#mn').onclick = () => non('Commandes vocales coupées', 'Sur ton téléphone, le micro arrête la musique. J’ai gardé la musique : la séance s’enchaîne toute seule.'); },
+    e => non(e === 'absent' ? 'Pas de reconnaissance vocale ici' : 'Micro refusé', 'Dans l’appli ajoutée à l’écran d’accueil, l’iPhone peut bloquer cette fonction. L’enchaînement automatique marche sans micro.'));
+  dlg.addEventListener('close', () => { clearTimeout(delai); if (E.querySelector('h3')?.textContent !== 'Commandes vocales prêtes') { S.regl.micro = false; mixer(); sauver(); oreille.stop(); } }, { once: true });
+}
 function sons() {
-  ouvrirDlg(`<div style="padding-right:52px"><h2>Musique et sons</h2><p class="soft" style="margin-top:6px">Lance ta playlist, puis reviens ici. Cairn ne met rien en pause de son côté.</p></div>
+  ouvrirDlg(`<div style="padding-right:52px"><h2>Réglages de séance</h2><p class="soft" style="margin-top:6px">Lance ta playlist, puis reviens ici. Cairn ne met rien en pause de son côté.</p></div>
   <a class="btn" href="${PLAYLIST}" target="_blank" rel="noopener">${ic('musique')}Ouvrir ma playlist Run &amp; muscu</a>
-  <div><label class="lien"><span class="g">Bips du minuteur<br><span class="soft petit" style="font-weight:400">Coupés, ils sont remplacés par un éclair sur les bords de l’écran.</span></span><input class="inter" type="checkbox" role="switch" id="sw-son" ${S.regl.son ? 'checked' : ''}></label>
-  <label class="lien" style="border-top:1px solid var(--line)"><span class="g">Voix du coach<br><span class="soft petit" style="font-weight:400">Elle annonce les mouvements. Ta musique peut baisser pendant qu’elle parle.</span></span><input class="inter" type="checkbox" role="switch" id="sw-vx" ${S.regl.voix ? 'checked' : ''}></label></div>
+  ${inter('sw-auto', auto(), 'Enchaînement automatique', 'Compte à rebours, départ, reps et repos se suivent sans toucher le téléphone.')}
+  <div id="r-auto" ${auto() ? '' : 'hidden'} style="display:grid;gap:8px">${choix('place', 'Temps pour changer de position', [[10, '10 s'], [15, '15 s'], [25, '25 s']], place())}${choix('rythme', 'Rythme des répétitions', [['lent', 'Tranquille'], ['normal', 'Normal'], ['vif', 'Vif']], S.regl.rythme || 'normal')}</div>
+  <div style="border-top:1px solid var(--line)">${inter('sw-vx', S.regl.voix, 'Voix du coach', 'Placement, geste et muscle qui travaille. Ta musique peut baisser pendant qu’elle parle.')}</div>
+  <div id="r-voix" ${S.regl.voix ? '' : 'hidden'}>${choix('cons', 'Conseils parlés', [['prog', 'De moins en moins'], ['tous', 'Toujours'], ['non', 'Aucun']], S.regl.cons || 'prog')}</div>
+  <div style="border-top:1px solid var(--line)">${inter('sw-mic', S.regl.micro, 'Commandes vocales', 'Dis « fini », « pause », « reprends », « attends » ou « répète ».')}</div><div class="note" id="mic-e" hidden></div>
+  <div style="border-top:1px solid var(--line)">${inter('sw-son', S.regl.son, 'Bips du minuteur', 'Coupés, ils sont remplacés par un éclair sur les bords de l’écran.')}</div>
   <div class="note" id="essai"></div>`, () => {
-    $('#sw-son').onchange = e => { S.regl.son = e.target.checked; sauver(); son(); etat(); }; $('#sw-vx').onchange = e => { S.regl.voix = e.target.checked; sauver(); if (S.regl.voix) dire('La voix est activée'); else try { speechSynthesis.cancel(); } catch {} };
+    $('#sw-son').onchange = e => { S.regl.son = e.target.checked; sauver(); son(); etat(); }; $('#sw-vx').onchange = e => { S.regl.voix = e.target.checked; $('#r-voix').hidden = !S.regl.voix; sauver(); if (S.regl.voix) dire('La voix est activée'); else taire(); };
+    $('#sw-auto').onchange = e => { S.regl.auto = e.target.checked; $('#r-auto').hidden = !S.regl.auto; sauver(); };
+    $('#sw-mic').onchange = e => { if (e.target.checked) essaiMicro(); else { S.regl.micro = false; oreille.stop(); mixer(); sauver(); $('#mic-e').hidden = true; } };
+    dlg.querySelectorAll('[data-rg]').forEach(b => b.onclick = () => { const k = b.dataset.rg; S.regl[k] = k === 'place' ? +b.dataset.v : b.dataset.v; sauver(); dlg.querySelectorAll(`[data-rg=${k}]`).forEach(z => z.setAttribute('aria-pressed', z === b)); });
     const E = $('#essai'), trois = () => { [0, .5, 1].forEach(q => son(620, .09, q)); son(920, .25, 1.5); };
     const jouerTest = () => { try { actx?.close(); } catch {} actx = null; S.regl.son = true; $('#sw-son').checked = true; mixer(); trois();
       E.innerHTML = `<h3>Essai ${(S.regl.mix || 0) + 1} sur ${MIX.length} : ta musique joue toujours ?</h3><div class="ligne"><button class="btn b2 g" id="oui3">Oui, et j’entends les bips</button><button class="btn b2 g" id="non3">Non, elle s’arrête</button></div><button class="btn b2" id="muet3">Je n’entends aucun bip</button>`;
@@ -284,29 +344,52 @@ function sons() {
   });
 }
 const eclat = () => { const j = $('.jeu'); if (!j || S.regl.son) return; j.classList.remove('eclat'); void j.offsetWidth; j.classList.add('eclat'); };
-function bloc() {                                  // un mouvement à faire
+function bloc(direct) {                            // un mouvement à faire ; direct = on est déjà en place
   const C = S.cur, b = C.blocs[C.i]; if (!b) return bravo();
-  const x = EXOS[b.id], ech = b.p && !ECHELLES[b.p].tourne ? echelle(b.p, S.profil) : null, pos = ech ? ech.indexOf(b.id) : -1;
-  jeu.fin = 0; jeu.ph = 'go';
+  const x = EXOS[b.id], ech = b.p && !ECHELLES[b.p].tourne ? echelle(b.p, S.profil) : null, pos = ech ? ech.indexOf(b.id) : -1, c = COACH[b.id];
+  const attente = auto() && direct !== 1, dit = direct === 1 ? '' : C.cote ? 'Change de côté.' : annonce(b, C.k), d = !attente ? 0 : Math.max(C.cote ? Math.max(6, Math.round(place() * .6)) : place(), dureeVoix(dit));
+  jeu.fin = 0; jeu.pause = false; jeu.ph = attente ? 'place' : 'go';
   const info = b.test ? 'Compte tes levers, bras croisés' : [b.n > 1 ? `Série ${C.k + 1} sur ${b.n}` : b.g, x.uni ? (C.cote ? 'deuxième côté' : 'premier côté') : ''].filter(Boolean).join(', ');
-  cadre(b, '', `<div class="ligne" style="align-items:flex-end"><div class="g"><p class="soft">${info}</p><h2>${b.test ? 'Mini-test du refuge' : x.n}</h2></div><p class="gros">${b.s ? `<span id="tps">${b.s}</span><span style="font-size:22px"> s</span>` : `${b.r}<span style="font-size:22px"> reps</span>`}</p></div>
-    ${b.s ? '<div class="jauge"><i id="jg"></i></div>' : ''}
-    <div class="ligne">${b.s ? `<button class="btn g" id="act">${ic('play')}Démarrer</button>` : `<button class="btn g" id="act">${ic('ok')}Série finie</button>`}<button class="rond d" id="ps" aria-label="Passer ce mouvement">${ic('passer')}</button></div>
+  const but = b.s ? `<span id="tps">${b.s}</span><span style="font-size:22px"> s</span>` : `${b.r}<span style="font-size:22px"> reps</span>`;
+  cadre(b, attente ? 'Mets-toi en place' : '', `<div class="ligne" style="align-items:flex-end"><div class="g"><p class="soft">${info}</p><h2>${b.test ? 'Mini-test du refuge' : x.n}</h2>${attente ? `<p class="soft" id="but">${b.s ? b.s + ' secondes' : b.r + ' reps'}, ça démarre tout seul</p>` : ''}</div><p class="gros" id="gros">${attente ? `<span id="tps">${d}</span><span style="font-size:22px"> s</span>` : but}</p></div>
+    ${b.s || auto() ? '<div class="jauge"><i id="jg"></i></div>' : ''}
+    <div class="ligne"><button class="btn g" id="act"></button>${auto() ? `<button class="rond d" id="pau" aria-label="Pause">${ic('pause')}</button>` : ''}<button class="rond d" id="ps" aria-label="Passer ce mouvement">${ic('passer')}</button></div>
     ${ech && ech.length > 1 ? `<div class="ligne">${pos > 0 ? `<button class="btn b2 g" data-d="-1">${ic('moins')}Plus facile</button>` : ''}${pos < ech.length - 1 ? `<button class="btn b2 g" data-d="1">${ic('plus')}Plus dur</button>` : ''}</div>` : ''}
-    <ul class="conseils">${x.q.map(q => `<li>${ic('ok')}${q}</li>`).join('')}</ul><p class="soft petit">${C.n < 3 && C.i === 0 ? 'Douleur dans la poitrine, vertige ou douleur vive : arrête-toi. ' : ''}${x.x}</p>`);
-  jeu.g = scene3(b.id, { onPhase: l => { const g = $('#geste'); if (g && l) g.textContent = l; }, onRep: r => { if (b.r && r && r <= b.r && jeu?.ph === 'go') { son(430, .05); } } }); jeu.g.mirror(C.cote);
+    ${conseils(b)}<p class="soft petit">${C.n < 3 && C.i === 0 ? 'Douleur dans la poitrine, vertige ou douleur vive : arrête-toi. ' : ''}${x.x}</p>`);
+  jeu.g = scene3(b.id, { onPhase: l => { const g = $('#geste'); if (g && l && jeu?.ph !== 'place') g.textContent = l; }, onRep: r => { if (b.r && r && r <= b.r && jeu?.ph === 'go' && !jeu.fin) { son(430, .05); } } }); jeu.g.mirror(C.cote);
   if (calme) { $('#p').onclick = () => jeu.g.pause = !jeu.g.pause; }
-  if (!C.k && !C.cote) dire(`${x.n}. ${b.s ? b.s + ' secondes' : b.r + ' répétitions'}. ${x.q[0]}.`); else if (C.cote) dire('Change de côté');
-  const act = $('#act');
-  if (b.s) {
-    const lance = () => { minuteur(b.s, fait); act.innerHTML = ic('pause') + 'Pause'; act.onclick = () => { if (jeu.pause) { jeu.fin = Date.now() + jeu.reste; jeu.pause = false; act.innerHTML = ic('pause') + 'Pause'; jeu.g.pause = false; } else { jeu.reste = jeu.fin - Date.now(); jeu.pause = true; act.innerHTML = ic('play') + 'Reprendre'; jeu.g.pause = true; } }; };
-    act.onclick = () => { act.disabled = false; son(880, .2); lance(); };
-    if (C.cote) { act.innerHTML = 'Change de côté'; jeu.tot = 5; setTimeout(() => { if (jeu && act.isConnected && !jeu.fin) lance(); }, 4000); }
-  } else act.onclick = () => { son(780, .15); fait(); };
+  const act = $('#act'), pau = $('#pau'), lib = (i, t) => act.innerHTML = ic(i) + t;
+  const passe = () => { noterVu(S, b.id); jeu.fin = 0; son(780, .15); fait(); };
+  const lance = () => {
+    jeu.ph = 'go'; noterVu(S, b.id); const g = jeu.g, r = $('#geste'), vieux = $('#but'), rappel = !C.k && !C.cote && c && niveauConseil(S, b.id) === 0 && !b.test ? c.e : ''; vieux?.remove(); if (r) r.textContent = ''; $('#gros').innerHTML = but;
+    g.pause = false; g.zero(); let ditE = 0;
+    const milieu = e => { if (rappel && !ditE && e > Math.max(4, jeu.tot * .4) && !parle()) { ditE = 1; dire(rappel); } };
+    if (b.s) { minuteur(b.s, fait); jeu.tic = milieu; }
+    else {
+      const cyc = g.total / (g.k.length > 2 ? 2 : 1) * rythme(); let n = 0; g.vit = 1 / rythme();
+      $('#gros').innerHTML = `<span id="cpt">0</span><span style="font-size:22px"> / ${b.r}</span>`;
+      minuteur(b.r * cyc + 4, fait);
+      jeu.tic = e => { milieu(e); const m = Math.min(b.r, Math.floor(e / cyc)); if (m === n) return; n = m; const q = $('#cpt'); if (q) q.textContent = m; if (m === b.r) { const w = $('#geste'); if (w) w.textContent = 'Termine tranquillement'; g.pause = true; if (!parle()) dire('Termine tranquillement.'); } else { son(430, .05); if (m === b.r - 1 && !parle()) dire('Encore une.'); } };
+    }
+    jeu.maj();
+  };
+  jeu.suite = () => { if (jeu.ph === 'place' || (b.s && !jeu.fin)) { jeu.fin = 0; taire(); son(880, .2); lance(); } else passe(); };
+  jeu.redire = () => { const t = c && !b.test ? `${c.p} ${c.f} ${c.m} ${c.e}` : ''; dire(t); if (jeu.ph === 'place' && jeu.fin) { const m = dureeVoix(t) * 1000 - (jeu.pause ? jeu.reste : jeu.fin - Date.now()); if (m > 0) { if (jeu.pause) jeu.reste += m; else jeu.fin += m; jeu.tot += m / 1000; } } };
+  jeu.maj = () => {
+    const p = jeu.pause; if (pau) { pau.innerHTML = ic(p ? 'play' : 'pause'); pau.setAttribute('aria-label', p ? 'Reprendre' : 'Pause'); }
+    if (jeu.ph === 'place') lib('play', b.test ? 'Lancer 30 secondes' : 'C’est parti'); else if (!b.s) lib('ok', 'Série finie'); else if (!jeu.fin) lib('play', b.test ? 'Lancer 30 secondes' : 'Démarrer'); else if (pau) lib('ok', 'J’ai fini'); else lib(p ? 'play' : 'pause', p ? 'Reprendre' : 'Pause');
+  };
+  act.onclick = () => { if (b.s && !pau && jeu.ph === 'go' && jeu.fin) return jeu.pause ? reprendre() : pauser('main'); if (b.test && jeu.ph === 'go' && jeu.fin) return; jeu.suite(); };
+  if (pau) pau.onclick = () => jeu.pause ? reprendre() : pauser('main');
+  if ($('#ree')) $('#ree').onclick = () => { if (!S.regl.voix) { S.regl.voix = true; sauver(); } jeu.redire(); };
   $('#ps').onclick = () => { jeu.fin = 0; C.i++; C.k = 0; C.cote = 0; sauver(); bloc(); };
   app.querySelectorAll('[data-d]').forEach(z => z.onclick = () => { S.niv[b.p] = Math.max(0, pos + +z.dataset.d + (z.dataset.d < 0 ? .5 : 0)); const nv = choisir(b.p, S, C.n); C.blocs[C.i] = { ...nv, g: b.g, n: b.n }; C.cote = 0; sauver(); bloc(); toast(+z.dataset.d < 0 ? 'Version plus douce, retenue pour la suite' : 'Un cran au-dessus'); });
-  if (b.test) act.textContent = 'Lancer 30 secondes';
+  jeu.maj(); if (dit) dire(dit);
+  if (attente) minuteur(d, lance); else if (auto()) lance(); else if (b.s && C.cote) { act.innerHTML = 'Change de côté'; setTimeout(() => { if (jeu && act.isConnected && !jeu.fin) lance(); }, 4000); }
 }
+/* Ce que la voix annonce avant une série, et les mêmes repères à lire */
+const annonce = (b, k, suite) => { const x = EXOS[b.id]; if (b.test) return 'Mini-test. Lève-toi et rassieds-toi autant de fois que possible en trente secondes, bras croisés. Compte tes levers.'; return `${k ? `Série ${k + 1}.` : `${suite ? 'Ensuite, ' : ''}${x.n}. ${b.s ? b.s + ' secondes' : b.r + ' répétitions'}${x.uni ? ' par côté' : ''}.`} ${consignes(S, b, k)}`.trim(); };
+const conseils = b => { const c = COACH[b.id], x = EXOS[b.id]; return c && !b.test ? `<div class="ligne"><b class="g">Comment faire</b><button class="btn b2" id="ree" style="min-height:44px;padding-inline:16px">${ic('son')}Écouter</button></div><ul class="conseils">${[c.p, c.f].map(q => `<li>${ic('ok')}<span>${q}</span></li>`).join('')}<li>${ic('coeur')}<span><b>${c.m}</b></span></li></ul>` : `<ul class="conseils">${x.q.map(q => `<li>${ic('ok')}${q}</li>`).join('')}</ul>`; };
 function fait() {
   const C = S.cur, b = C.blocs[C.i], x = EXOS[b.id];
   if (b.test) return resultat();
@@ -315,18 +398,22 @@ function fait() {
   const s = C.blocs[C.i]; if (!s) return bravo();
   if (b.g === 'La montée') repos(s, !change); else pret(s);
 }
-function pret(s) { repos(s, false, 8); }
-function repos(s, meme, d = REPOS(S)) {
-  const x = EXOS[s.id], long = d > 10; jeu.ph = 'repos';
-  cadre(s, long ? 'Récupère' : 'On enchaîne', `<div class="ligne" style="align-items:flex-end"><div class="g"><p class="soft">${meme ? 'Série suivante' : 'Ensuite'}</p><h2>${s.test ? 'Mini-test du refuge' : x.n}</h2><p class="soft">${dose(s)}. Matériel : ${x.kit}.</p></div><p class="gros"><span id="tps">${d}</span><span style="font-size:22px"> s</span></p></div><div class="jauge"><i id="jg"></i></div><p>${long ? TIPS[(S.cur.n * 3 + S.cur.i + S.cur.k) % TIPS.length] : x.q[0]}</p>
-  <div class="ligne"><button class="btn g" id="act">C’est parti</button>${long ? `<button class="btn b2" id="p15">+15 s</button>` : ''}</div>`);
-  jeu.g = scene3(s.id); minuteur(d, bloc); if (long) dire('Repos. Ensuite, ' + x.n);
-  $('#act').onclick = () => { jeu.fin = 0; bloc(); }; if (long) $('#p15').onclick = () => { jeu.fin += 15000; jeu.tot += 15; };
+function pret(s) { repos(s, false, auto() ? place() : 8); }
+function repos(s, meme, d0 = REPOS(S)) {
+  const C = S.cur, x = EXOS[s.id], long = d0 >= REPOS(S), texte = annonce(s, C.k, 1), dit = (long ? 'Repos. ' : '') + texte, d = Math.max(d0, dureeVoix(dit)); jeu.ph = 'repos'; jeu.fin = 0; jeu.pause = false;
+  cadre(s, long ? 'Récupère' : 'On enchaîne', `<div class="ligne" style="align-items:flex-end"><div class="g"><p class="soft">${meme ? 'Série suivante' : 'Ensuite'}</p><h2>${s.test ? 'Mini-test du refuge' : x.n}</h2><p class="soft">${dose(s)}. Matériel : ${x.kit}.</p></div><p class="gros"><span id="tps">${d}</span><span style="font-size:22px"> s</span></p></div><div class="jauge"><i id="jg"></i></div>
+  <div class="ligne"><button class="btn g" id="act">C’est parti</button>${auto() ? `<button class="rond d" id="pau" aria-label="Pause">${ic('pause')}</button>` : ''}<button class="btn b2" id="p15">+15 s</button></div>${meme ? `<p>${TIPS[(C.n * 3 + C.i + C.k) % TIPS.length]}</p>` : conseils(s)}`);
+  jeu.g = scene3(s.id); minuteur(d, () => bloc(1)); dire(dit);
+  let prevenu = d < 25; if (long && auto()) jeu.tic = e => { if (!prevenu && jeu.tot - e <= 10) { prevenu = true; son(520, .1); son(520, .1, .18); const g = $('#geste'); if (g) g.textContent = 'Mets-toi en place'; if (!parle()) dire('Mets-toi en place.'); } };
+  jeu.suite = () => { jeu.fin = 0; taire(); bloc(1); }; jeu.redire = () => { const c = COACH[s.id], t = c && !s.test ? `${c.p} ${c.f} ${c.m} ${c.e}` : ''; dire(t); const m = dureeVoix(t) * 1000 - (jeu.pause ? jeu.reste : jeu.fin - Date.now()); if (m > 0) { if (jeu.pause) jeu.reste += m; else jeu.fin += m; jeu.tot += m / 1000; } };
+  jeu.maj = () => { const e = $('#pau'); if (e) { e.innerHTML = ic(jeu.pause ? 'play' : 'pause'); e.setAttribute('aria-label', jeu.pause ? 'Reprendre' : 'Pause'); } };
+  $('#act').onclick = jeu.suite; $('#p15').onclick = plusTemps; if ($('#pau')) $('#pau').onclick = () => jeu.pause ? reprendre() : pauser('main');
+  if ($('#ree')) $('#ree').onclick = () => { if (!S.regl.voix) { S.regl.voix = true; sauver(); } jeu.redire(); };
 }
 function resultat() {
-  const C = S.cur; let v = S.tests.at(-1)?.v || 14;
+  const C = S.cur; let v = S.tests.at(-1)?.v || 14; jeu.ph = 'res'; jeu.fin = 0; jeu.maj = jeu.suite = jeu.redire = null; dire('Combien de levers as-tu faits ?');
   cadre({}, 'Bien joué', `<h2>Combien de levers ?</h2><div class="ligne" style="justify-content:center;gap:26px"><button class="rond d" id="m" aria-label="Moins">${ic('moins')}</button><p class="gros" id="v">${v}</p><button class="rond d" id="pl" aria-label="Plus">${ic('plus')}</button></div><button class="btn w" id="act">Noter mon résultat</button>`);
-  scene3('repos'); const maj = d => { v = Math.max(0, Math.min(60, v + d)); $('#v').textContent = v; }; $('#m').onclick = () => maj(-1); $('#pl').onclick = () => maj(1);
+  scene3('repos'); const maj = d => { v = Math.max(0, Math.min(60, v + d)); $('#v').textContent = v; }; $('#m').onclick = () => maj(-1); $('#pl').onclick = () => maj(1); jeu.note = n => { maj(n - v); setTimeout(() => $('#act')?.click(), 900); };
   $('#act').onclick = () => { const a = S.tests.at(-1); S.tests.push({ n: C.n, v, t: Date.now() }); C.i++; sauver(); if (a) toast(v > a.v ? `+${v - a.v} par rapport au dernier refuge` : 'Noté. Le corps a ses jours.'); C.blocs[C.i] ? pret(C.blocs[C.i]) : bravo(); };
 }
 function cairn(k, z, H = [], tombe) {
@@ -337,7 +424,7 @@ function cairn(k, z, H = [], tombe) {
   return `<svg viewBox="0 0 150 180" role="img" aria-label="Cairn de ${k} pierres sur 6">${s}</svg>`;
 }
 function bravo() {
-  const C = S.cur; jeu.fin = 0; clearInterval(tic); garderEcran(false); zone(C.n);
+  const C = S.cur; jeu.fin = 0; jeu.ph = 'fin'; oreille.stop(); clearInterval(tic); garderEcran(false); zone(C.n);
   [523, 659, 784, 1047].forEach((f, i) => son(f, .22, i * .11)); dire('Bravo, étape terminée');
   app.innerHTML = `<section class="fin"><div class="piece"><div id="p" class="p3"></div></div><div class="qbas">${cairn(C.n % 6 + 1, campDe(C.n), S.hist.slice(C.n - C.n % 6), true)}<h1>${C.n % 6 === 5 ? CAMPS[campDe(C.n)].e[5] + ' !' : 'Une pierre de plus.'}</h1><p>Étape ${C.n + 1} terminée, tu es à ${altitude(C.n + 1).toLocaleString('fr-FR')} m.</p><h3>C’était comment ?</h3>
   <div class="ress"><button data-r="facile">Facile</button><button data-r="bien">Juste bien</button><button data-r="dur">Trop dur</button></div><p class="petit">Ta réponse règle la prochaine séance.</p></div></section>`;
@@ -509,7 +596,7 @@ function progres() {
 /* ---------- Moi ---------- */
 function moi() {
   const p = S.profil, n = etape(), gagne = i => n >= i * 6 + 6; zone(n);
-  const I = [['installer', 'tel', 'Mettre Cairn sur mon écran d’accueil'], ['sons', 'musique', 'Musique et sons'], ['agenda', 'cale', 'Des rappels dans mon agenda'], ['relier', 'pas', 'Relier les pas de mon iPhone'], ['biblio', 'livre', 'Tous les mouvements'], ['science', 'coeur', 'Ce que dit la science'], ['refaire', 'refaire', 'Refaire le test'], ['sauve', 'copie', 'Sauvegarder ou transférer'], ['raz', 'alerte', 'Tout effacer']];
+  const I = [['installer', 'tel', 'Mettre Cairn sur mon écran d’accueil'], ['sons', 'musique', 'Voix, musique et rythme'], ['agenda', 'cale', 'Des rappels dans mon agenda'], ['relier', 'pas', 'Relier les pas de mon iPhone'], ['biblio', 'livre', 'Tous les mouvements'], ['science', 'coeur', 'Ce que dit la science'], ['refaire', 'refaire', 'Refaire le test'], ['sauve', 'copie', 'Sauvegarder ou transférer'], ['raz', 'alerte', 'Tout effacer']];
   app.innerHTML = `<div class="page"><header class="tete"><h1>${esc(p.nom) || 'Mon profil'}</h1><p class="soft">${p.archi[0]}. ${p.jours} séances de ${p.duree} min par semaine.</p></header><div class="bento">
   ${htmlCorps()}
   <section class="tu x2"><h2>Rythme</h2><p class="soft petit">Durée d’une séance, puis nombre par semaine.</p><div class="seg" role="group" aria-label="Durée">${[10, 20, 30].map(d => `<button data-du="${d}" aria-pressed="${p.duree === d}">${d} min</button>`).join('')}</div><div class="seg" role="group" aria-label="Séances par semaine">${[2, 3, 4].map(d => `<button data-jo="${d}" aria-pressed="${p.jours === d}">${d} fois</button>`).join('')}</div></section>
@@ -552,6 +639,7 @@ new MutationObserver(L => { for (const m of L) for (const n of m.addedNodes) { c
 const VUES = { auj: ['maison', 'Accueil', aujourdhui], mont: ['trajet', 'Parcours', montagne], cuisine: ['cuisine', 'Cuisine', cuisine], prog: ['progres', 'Progrès', progres], moi: ['moi', 'Moi', moi], hab: ['habitudes', 'Habitudes', habitudes] }, ONGLETS = Object.keys(VUES).slice(0, 5);
 function ouvrir() {
   if (!S.v3) { if (S.profil) { S.profil.guide = S.quiz.guide = 'moi'; if (S.regl.tenue === 'corail') S.regl.tenue = 'nuit'; if (S.profil.kg && !S.mes?.length) S.mes = [{ d: jourCle(), kg: S.profil.kg }]; } S.v3 = 1; }
+  if (!S.regl.coach) { S.regl.coach = 1; S.regl.voix = true; }   /* la voix explique désormais les mouvements : allumée une fois, puis au choix */
   majCorps(); window.onresize = null;
   if (S.qi >= 0 && S.qi < QUIZ.length && (S.profil || S.quiz.nom != null)) return question();
   if (!S.profil) return accueil();

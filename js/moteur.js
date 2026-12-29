@@ -2,7 +2,7 @@
 const NB = 36;
 const jourCle = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const lundi = (d = new Date()) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return x; };
-const etatNeuf = () => ({ v: 1, id: Math.random().toString(36).slice(2), maj: 0, quiz: {}, qi: -1, profil: null, niv: {}, hist: [], cur: null, tests: [], hab: {}, pas: {}, courses: {}, regl: { son: true, voix: false, acc: '', tenue: 'nuit' }, mes: [], taille: null });
+const etatNeuf = () => ({ v: 1, id: Math.random().toString(36).slice(2), maj: 0, quiz: {}, qi: -1, profil: null, niv: {}, hist: [], cur: null, tests: [], hab: {}, pas: {}, courses: {}, regl: { son: true, voix: false, acc: '', tenue: 'nuit' }, vus: {}, mes: [], taille: null });
 
 function creerProfil(q) {
   const n = k => parseInt(q[k]) || 0, z = (q.zones || []).filter(x => x !== 'aucune'), s = (q.sante || []).filter(x => x !== 'rien');
@@ -53,8 +53,16 @@ function seance(n, S, court) {                    // liste des blocs d'une étap
 const REPOS = S => S.profil.prudent ? 60 : 45;
 function duree(B, S) {                            // minutes estimées
   let t = 0; for (const b of B) { const x = EXOS[b.id], u = x.uni ? 2 : 1; const cyc = x.k.reduce((s, f) => s + (f.d ?? 1.5) + (f.w ?? .25), 0) / (x.k.length > 2 ? 2 : 1);
-    t += b.n * ((b.s || b.r * cyc) * u + 10) + (b.n - 1) * REPOS(S) + (b.g === 'La montée' ? 25 : 0); }
+    t += 15 + b.n * ((b.s || b.r * cyc * 1.12 + 4) * u + (u - 1) * 9) + (b.n - 1) * REPOS(S) + (b.g === 'La montée' ? 25 : 0); }
   return Math.max(4, Math.round(t / 60));
+}
+/* Conseils parlés : complets les 3 premières séances d'un mouvement, puis des détails, puis un seul rappel, puis plus rien */
+const niveauConseil = (S, id) => { const m = S.regl.cons || 'prog'; if (m === 'tous') return 0; if (m === 'non') return 3; const v = (S.vus?.[id] || 0) - (S.cur?.dits?.[id] ? 1 : 0); return v < 3 ? 0 : v < 6 ? 1 : v < 10 ? 2 : 3; };
+const noterVu = (S, id) => { const d = S.cur.dits ||= {}; if (d[id]) return; d[id] = 1; (S.vus ||= {})[id] = (S.vus[id] || 0) + 1; };
+function consignes(S, b, k) {                    // ce que dit le coach avant la série k (0 = première)
+  const c = COACH[b.id], n = niveauConseil(S, b.id), v = S.vus?.[b.id] || 0; if (!c || n === 3 || b.test) return '';
+  if (k) return n < 2 ? c.a[(k - 1 + v) % c.a.length] : '';
+  return n === 0 ? `${c.p} ${c.f} ${c.m}` : n === 1 ? `${c.m} ${c.a[v % c.a.length]}` : c.a[v % c.a.length];
 }
 function finir(S, ressenti, cur) {                // enregistre la séance et ajuste les niveaux
   const der = S.hist.at(-1), pause = der ? (Date.now() - der.t) / 864e5 : 0;
