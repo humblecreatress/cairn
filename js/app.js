@@ -7,7 +7,7 @@ const CLE = 'cairn.v1';
 let S = etatNeuf(), vue = 'auj', jeu = null;
 
 /* ---------- Mémoire ---------- */
-try { const x = JSON.parse(localStorage.getItem(CLE)); if (x && x.v) S = { ...S, ...x }; } catch {}
+try { const x = JSON.parse(localStorage.getItem(CLE)); if (x && x.v) S = propreExt({ ...S, ...x }); } catch {}
 /* etatN : où en est la copie sur le compte. local (hors de Claude), attente, ok, non (pas de compte joignable), erreur (écriture refusée ou réseau) */
 let nuage = null, attente = 0, enCours = false, encore = false, essais = 0, etatN = window.claude?.use ? 'attente' : 'local';
 const disque = (() => { try { localStorage.setItem(CLE + '.t', '1'); localStorage.removeItem(CLE + '.t'); return true; } catch { return false; } })();
@@ -31,14 +31,17 @@ function majSauve() {
 }
 const code = () => btoa(unescape(encodeURIComponent(JSON.stringify(S))));
 async function copierCode() { try { await navigator.clipboard.writeText(code()); toast('Code copié. Colle-le dans tes Notes.'); } catch { ouvrirDlg(`<h2 style="padding-right:52px">Ton code de sauvegarde</h2><p>Sélectionne tout et garde-le dans tes Notes.</p><textarea rows="6" readonly>${code()}</textarea>`, () => $('textarea').select()); } }
+/* Séances vidéo et mouvements appris des deux côtés, sans faire revenir ce qui a été supprimé */
+const extNeuf = (g, o) => { const a = new Set([...(g.ext || []).map(e => e.id), ...(g.extX || [])]), manque = (x, y) => Object.keys(y || {}).some(k => !(k in (x || {}))); return (o.ext || []).some(e => !a.has(e.id)) || (o.extX || []).some(i => !(g.extX || []).includes(i)) || manque(g.appris, o.appris) || manque(g.noms, o.noms); };
+const extDe = (g, o) => { if (!o.ext?.length && !o.appris && !o.noms) return {}; const X = [...new Set([...(g.extX || []), ...(o.extX || [])])], E = {}; [...(o.ext || []), ...(g.ext || [])].forEach(e => { if (!X.includes(e.id)) E[e.id] = (g.ext || []).includes(e) ? e : { ...e, niv: {} }; }); return { ext: Object.values(E).sort((a, b) => a.t - b.t), extX: X, appris: { ...o.appris, ...g.appris }, noms: { ...o.noms, ...g.noms } }; };
 const prefere = (a, b) => {                       // a = ici, b = compte
   if (!b || !b.v) return a; if (!a.profil && !b.profil) return (a.maj || 0) >= (b.maj || 0) ? a : b; if (!a.profil) return (a.raz || 0) > (b.maj || 0) ? a : b;
   if ((a.raz || 0) > (b.maj || 0)) return a; if ((b.raz || 0) > (a.maj || 0)) return b;
-  if (a.hist.length !== b.hist.length) { const g = a.hist.length > b.hist.length ? a : b, o = g === a ? b : a; const D = {}; [...(o.mes || []), ...(g.mes || [])].forEach(m => D[m.d] = m); return { ...g, mes: Object.values(D), taille: g.taille || o.taille }; }
-  return (a.maj || 0) >= (b.maj || 0) ? a : b;
+  if (a.hist.length !== b.hist.length) { const g = a.hist.length > b.hist.length ? a : b, o = g === a ? b : a; const D = {}; [...(o.mes || []), ...(g.mes || [])].forEach(m => D[m.d] = m); return { ...g, ...extDe(g, o), mes: Object.values(D), taille: g.taille || o.taille }; }
+  const g = (a.maj || 0) >= (b.maj || 0) ? a : b, o = g === a ? b : a; return extNeuf(g, o) ? { ...g, ...extDe(g, o) } : g;
 };
 function fusion(s) {
-  if (s.exists && !jeu) { const r = JSON.parse(s.data().j), g = prefere(S, r); if (g !== S && g.maj !== S.maj) { S = { ...etatNeuf(), ...g }; try { localStorage.setItem(CLE, JSON.stringify(S)); } catch {} if (dlg.open) dlg.close(); ouvrir(); } else if (S.maj > r.maj) setTimeout(envoyer, 50); }
+  if (s.exists && !jeu) { const r = JSON.parse(s.data().j), p = prefere(S, r), memo = JSON.stringify(p), g = memo === JSON.stringify(S) ? S : memo === JSON.stringify(r) ? r : p, mixte = g !== S && g !== r; if (mixte || g !== S && g.maj !== S.maj) { const m = Math.max(S.maj || 0, r.maj || 0) + 1; S = propreExt({ ...etatNeuf(), ...g }); if (mixte) { S.maj = m; setTimeout(envoyer, 50); } try { localStorage.setItem(CLE, JSON.stringify(S)); } catch {} if (dlg.open) dlg.close(); ouvrir(); } else if (S.maj > r.maj) setTimeout(envoyer, 50); }
   else if (!s.exists && S.maj) setTimeout(envoyer, 50);
 }
 /* Première lecture : on attend la réponse confirmée du compte (une copie locale périmée ne compte pas) */
@@ -84,11 +87,12 @@ const etape = () => S.hist.length, campDe = n => Math.floor(n / 6) % 6, exped = 
 const altitude = n => 600 + Math.round((n % NB || (n ? NB : 0)) * 4200 / NB);
 const nomEtape = n => CAMPS[campDe(n)].e[n % 6];
 const zone = n => { const c = CAMPS[campDe(n)]; document.body.style.setProperty('--z', c.c); document.body.style.setProperty('--zl', c.cl); };
-const cetteSemaine = () => { const l = +lundi(); return S.hist.filter(h => h.t >= l).length; };
+const joursExt = () => { const H = new Set(S.hist.map(h => jourCle(new Date(h.t)))); return new Set((S.ext || []).filter(compteExt).map(e => jourCle(new Date(e.t))).filter(k => !H.has(k))); };
+const cetteSemaine = () => { const l = +lundi(), a = jourCle(lundi()); return S.hist.filter(h => h.t >= l).length + [...joursExt()].filter(k => k >= a).length; };   // une séance vidéo compte une fois par jour, et jamais en double
 const dose = b => (b.n > 1 ? b.n + ' × ' : '') + (b.s ? b.s + ' s' : b.r + ' reps') + (EXOS[b.id].uni ? ' par côté' : '');
 function ouvrirDlg(h, apres) { dlg.innerHTML = `<div class="pile"><div class="ligne" style="justify-content:flex-end;margin-bottom:-56px;pointer-events:none"><button class="rond d" data-x style="pointer-events:auto;z-index:2" aria-label="Fermer">${ic('croix')}</button></div>${h}</div>`; dlg.querySelector('[data-x]').onclick = () => dlg.close(); if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; apres && apres(); }
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
-dlg.addEventListener('close', () => { dlg.replaceChildren(); if (jeu?.pause === 'auto') reprendre(); });
+dlg.addEventListener('close', () => { dlg.replaceChildren(); if (jeu?.pause === 'auto') reprendre(); if (vue === 'ext' && typeof D !== 'undefined' && D?.mv) verifier(); });
 
 /* ---------- Test de départ ---------- */
 function accueil() {
@@ -199,7 +203,7 @@ function trace(pos) {
   const tr = lim => 'M' + pts.filter(p => p[2] <= lim + .01).map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('L');
   return `<path d="${tr(99)}" fill="none" stroke="#fff" stroke-width="15" stroke-linecap="round" opacity=".55" stroke-dasharray="1 26"/><path d="${tr(pos)}" fill="none" stroke="#E9C79F" stroke-width="11" stroke-linecap="round"/>`;
 }
-const mot = (n, cs, obj) => { const B = S.cur, j = S.hist.length ? Math.floor((Date.now() - S.hist.at(-1).t) / 864e5) : 0; return B ? `Séance en cours, bloc ${B.i + 1} sur ${B.blocs.length}` : j > 9 ? 'Te revoilà ! La séance a été allégée.' : n && jourCle(new Date(S.hist.at(-1).t)) === jourCle() ? 'Étape du jour posée. Repos bien mérité.' : cs >= obj ? 'Objectif de la semaine atteint. Le reste est du bonus.' : `${cs} sur ${obj} cette semaine`; };
+const mot = (n, cs, obj) => { const B = S.cur, j = S.hist.length ? Math.floor((Date.now() - dernierEffort(S)) / 864e5) : 0, vid = joursExt().has(jourCle()); return B ? `Séance en cours, bloc ${B.i + 1} sur ${B.blocs.length}` : vid ? 'Séance vidéo faite aujourd’hui. Celle-ci peut attendre demain.' : j > 9 ? 'Te revoilà ! La séance a été allégée.' : n && jourCle(new Date(S.hist.at(-1).t)) === jourCle() ? 'Étape du jour posée. Repos bien mérité.' : cs >= obj ? 'Objectif de la semaine atteint. Le reste est du bonus.' : `${cs} sur ${obj} cette semaine`; };
 function montagne() {
   const n = etape(), m = exped(n), pos = n % NB; zone(n); reprise(S);
   let s = paysage() + trace(pos);
@@ -228,15 +232,16 @@ function detail(n) {
   ${fait ? `<p>Posée le ${new Date(h.t).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}${h.c ? ', en version 5 minutes' : ''}. Ressenti : ${{ facile: 'facile', bien: 'juste bien', dur: 'trop dur' }[h.r]}.</p>`
     : `<p>${n % 6 === 5 ? `Arrivée au refuge : un mini-test de 30 secondes, puis tu gagnes « ${c.gain} ».` : TIPS[n % TIPS.length]}</p>
     ${n === cur ? (libre ? `<button class="btn w" id="go">${ic('play')}Commencer, ${duree(B, S)} min</button><button class="btn b2 w" id="mini">${ic('eclair')}Pas le temps ? Version 5 minutes</button>` : `<div class="ado"><p>Tu as signalé un point de santé. Coche la case quand un professionnel t’a donné son accord.</p><label class="coche"><input type="checkbox" id="med"> J’ai son accord</label></div>`) : `<p class="note">${n - cur === 1 ? 'C’est la prochaine, juste après celle-ci.' : `Encore ${n - cur} étapes avant d’y arriver.`} Le contenu s’ajustera à tes ressentis.</p>`}
-    ${n === cur && etatPas(S) ? `<p class="note petit">${etatPas(S) === 'charge' ? 'Tu as beaucoup marché : une série de jambes en moins aujourd’hui.' : 'Journée assise hier : l’échauffement est un peu plus long.'}</p>` : ''}<ul class="blocs">${B.map((b, i) => `${!i || B[i - 1].g !== b.g ? `<li style="padding-top:8px"><h3>${b.g}</h3></li>` : ''}<li><button data-e="${b.id}"><span class="vign"></span><span class="g"><b>${b.test ? 'Mini-test : assis-debout' : EXOS[b.id].n}</b><br><span class="soft petit">${dose(b)}${b.z ? ', ta priorité' : ''}</span></span></button></li>`).join('')}</ul>`}`, () => {
+    ${B.some(b => b.aj) ? `<div class="note"><p class="petit">Ta séance vidéo a déjà fait travailler ces muscles : j’ai allégé ce qui les concerne.</p><button class="btn b2" id="prevu">Garder la séance prévue</button></div>` : ''}${n === cur && etatPas(S) ? `<p class="note petit">${etatPas(S) === 'charge' ? 'Tu as beaucoup marché : une série de jambes en moins aujourd’hui.' : 'Journée assise hier : l’échauffement est un peu plus long.'}</p>` : ''}<ul class="blocs">${B.map((b, i) => `${!i || B[i - 1].g !== b.g ? `<li style="padding-top:8px"><h3>${b.g}</h3></li>` : ''}<li><button data-e="${b.id}"><span class="vign"></span><span class="g"><b>${b.test ? 'Mini-test : assis-debout' : EXOS[b.id].n}</b><br><span class="soft petit">${dose(b)}${b.z ? ', ta priorité' : ''}${b.aj ? (b.aj === 'autre' ? ', à la place d’un muscle fatigué' : ', allégé') : ''}${b.neuf ? ', appris en vidéo' : ''}</span></span></button></li>`).join('')}</ul>`}`, () => {
     dlg.querySelectorAll('[data-e]').forEach(b => { G(b.firstChild, b.dataset.e, { fixe: 1 }); b.onclick = () => fiche(b.dataset.e, () => detail(n)); });
     if ($('#go')) { $('#go').onclick = () => demarrer(n, false); $('#mini').onclick = () => demarrer(n, true); }
+    if ($('#prevu')) $('#prevu').onclick = () => { S.prevu = n; sauver(); detail(n); };
     if ($('#med')) $('#med').onchange = () => { S.accord = true; sauver(); detail(n); };
   });
 }
 function fiche(id, retour) {
   const x = EXOS[id];
-  ouvrirDlg(`<div style="padding-right:52px"><h2>${x.n}</h2><p class="soft">${x.m}. Matériel : ${x.kit}.</p></div><div class="demo piece"><div class="p3" id="d"></div></div><ul class="conseils">${x.q.map(q => `<li>${ic('ok')}${q}</li>`).join('')}</ul>${COACH[id] ? `<p><b>${COACH[id].m}</b> ${COACH[id].e}</p>` : ''}<p class="note">${x.x}</p>${retour ? `<button class="btn b2" id="rt">${ic('retour')}Retour à la séance</button>` : ''}`, () => { chambre($('#d'), id, { auto: 1, marge: { h: 14, b: 14 } }); if (retour) $('#rt').onclick = retour; });
+  ouvrirDlg(`<div style="padding-right:52px"><h2>${x.n}</h2><p class="soft">${x.m}. Matériel : ${x.kit}.</p></div><div class="demo piece"><div class="p3" id="d"></div></div><ul class="conseils">${x.q.map(q => `<li>${ic('ok')}${q}</li>`).join('')}</ul>${COACH[id] ? `<p><b>${COACH[id].m}</b> ${COACH[id].e}</p>` : ''}<p class="note">${x.x}</p>${x.vid && S.appris?.[id] ? '<button class="btn b2" id="oubli">Ne plus me le proposer</button>' : ''}${retour ? `<button class="btn b2" id="rt">${ic('retour')}Retour à la séance</button>` : ''}`, () => { chambre($('#d'), id, { auto: 1, marge: { h: 14, b: 14 } }); if (retour) $('#rt').onclick = retour; if ($('#oubli')) $('#oubli').onclick = () => { oublier(id); dlg.close(); toast('Retiré de tes séances'); }; });
 }
 
 /* ---------- Aujourd'hui : tout ce qui compte, en une grille ---------- */
@@ -246,7 +251,7 @@ function aujourdhui() {
   const B = S.cur || null, t = duree(seance(n, S), S), cs = cetteSemaine(), obj = p.jours, k = jourCle(), h = S.hab[k] || {}, l = lundi();
   const c = S.courses, ok = recettesOk(p); c.repas ??= 10; c.pdj ??= true; c.graine ??= 1; c.placard ??= {}; c.pris ??= {}; menuAJour(p, c, ok.R);
   const M = c.menu.filter(m => ok.R.some(r => r.id === m.id)), rec = platDuSoir(M, ok.R);
-  let sem = 0; const J = Array.from({ length: 7 }, (_, i) => { const d = new Date(l); d.setDate(d.getDate() + i); const q = jourCle(d); sem += S.hab[q]?.marche || 0; return [q === k, S.hist.some(x => jourCle(new Date(x.t)) === q)]; });
+  let sem = 0; const jx = joursExt(), J = Array.from({ length: 7 }, (_, i) => { const d = new Date(l); d.setDate(d.getDate() + i); const q = jourCle(d); sem += S.hab[q]?.marche || 0; return [q === k, S.hist.some(x => jourCle(new Date(x.t)) === q) || jx.has(q)]; });
   const om = [60, 80, 100, 120, 140, 150][exped(n) ? 5 : z], pm = Math.min(1, sem / om), H = HABITS.slice(1, Math.min(6, (exped(n) ? 5 : z) + 2)), ado = p.age === 'ado', R = ado ? [] : releves().filter(r => r.kg), der = R[R.length - 1], v = R.map(r => r.kg), mi = Math.min(...v), ma = Math.max(...v);
   app.innerHTML = `<div class="page"><header class="tete"><p class="soft">${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/ 1 /, ' 1er ').replace(/^./, x => x.toUpperCase())}</p><h1>${new Date().getHours() < 18 && new Date().getHours() > 4 ? 'Bonjour' : 'Bonsoir'}${p.nom ? ' ' + esc(p.nom) : ''}</h1></header><div data-sauve style="margin-bottom:11px"></div><div class="bento">
   <section class="tu x2 v2 hero"><div class="piece"><div id="p" class="p3"></div></div><div class="carte"><div><h2>${nomEtape(n)}</h2><p class="soft petit" style="margin-top:3px">${mot(n, cs, obj)}</p></div><button class="btn w" id="go">${ic('play')}${B ? 'Reprendre la séance' : `Étape ${n + 1}, ${t} min`}</button></div></section>
@@ -255,14 +260,15 @@ function aujourdhui() {
   <section class="tu"><p class="titre">Ta semaine</p><p class="num"><span data-cpt="${cs}">${cs}</span><small>sur ${obj}</small></p><div class="jours bas" role="img" aria-label="${cs} séances sur ${obj} cette semaine">${J.map((d, i) => `<span class="${d[0] ? 'auj' : ''} ${d[1] ? 'f' : ''}"><i></i>${'LMMJVSD'[i]}</span>`).join('')}</div></section>
   <button class="tu v2 apercu" id="t-mont" aria-label="Voir le parcours, ${CAMPS[z].n}, ${altitude(n)} mètres"><svg viewBox="${px(pos) - 118} ${py(pos) - 210} 236 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${paysage()}${trace(pos)}${Array.from({ length: NB }, (_, i) => i > pos ? `<ellipse cx="${px(i)}" cy="${py(i)}" rx="17" ry="14" fill="#fff"/>` : '').join('')}<ellipse cx="${px(pos)}" cy="${py(pos)}" rx="26" ry="22" fill="#A0614D" stroke="#fff" stroke-width="6"/></svg><span class="etiq"><b style="font-size:21px;letter-spacing:-.03em">${altitude(n).toLocaleString('fr-FR')} m</b><br><span class="soft petit">${CAMPS[z].n}</span></span></button>
   <a class="tu encre" id="t-mus" href="${PLAYLIST}" target="_blank" rel="noopener"><span class="titre">Ta musique</span><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><b class="bas">Run &amp; muscu, sur Apple Music</b></a>
+  <button class="tu x2 corail" id="t-ext"><span class="ligne">${ic('video')}<b class="g" style="font-size:20px;line-height:1.15;letter-spacing:-.02em">J’ai suivi une vidéo</b>${ic('suite')}</span><span class="petit">YouTube ou réel Instagram : note-la, la suite s’adapte.</span></button>
   ${rec ? `<button class="tu x2 diner moutarde" id="t-rec">${image(rec)}<span><span class="titre">Au menu ce soir</span><b style="display:block;font-size:20px;line-height:1.15;letter-spacing:-.02em;margin:4px 0 5px">${rec.n}</b><span class="soft petit">${infos(rec)}</span></span></button>` : ''}
   ${Object.keys(S.pas).length ? tuilePas() : `<section class="tu petrole"><p class="titre">Marche, 7 jours</p><svg class="anneau" viewBox="0 0 100 100" role="img" aria-label="${sem} minutes sur ${om}"><circle cx="50" cy="50" r="43" stroke="var(--piste)"/>${pm ? `<circle cx="50" cy="50" r="43" stroke="var(--jauge)" pathLength="100" stroke-dasharray="${pm * 100} 200" transform="rotate(-90 50 50)"/>` : ''}<text x="50" y="50">${sem}</text><text x="50" y="67" style="font-size:14px;font-weight:500;letter-spacing:0">sur ${om}</text></svg><button class="btn b2 bas" id="t-marche" style="background:#fff;color:#3A2C24">+10 min</button></section>`}
-  ${ado ? `<button class="tu" id="t-bib"><span class="titre">Mouvements</span><b class="num">${Object.values(EXOS).filter(e => !e.cache).length}</b><span class="bas">à découvrir avant de les faire</span></button>`
+  ${ado ? `<button class="tu" id="t-bib"><span class="titre">Mouvements</span><b class="num">${visibles(S).length}</b><span class="bas">à découvrir avant de les faire</span></button>`
     : `<button class="tu" id="t-corps"><span class="titre">Ton corps</span>${der ? `<span class="num"><span data-cpt="${der.kg}" data-dec="${der.kg % 1 ? 1 : 0}">${nb(der.kg)}</span><small>kg</small></span>${v.length > 1 ? `<svg class="bas" viewBox="-4 -4 128 52" aria-hidden="true" style="overflow:visible"><path d="M${v.map((y, i) => `${(i / (v.length - 1) * 120).toFixed(1)} ${(40 - (ma > mi ? (y - mi) / (ma - mi) : .5) * 36).toFixed(1)}`).join('L')}" fill="none" stroke="light-dark(#8A5A44,#D9A98A)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>` : '<span class="soft petit bas">Ajoute un relevé pour voir la courbe.</span>'}` : `${ic('plus')}<b class="bas">Entre une première mesure, ton avatar s’ajuste</b>`}</button>`}
   <section class="tu x4"><div class="ligne"><h2 class="g">Habitudes</h2><button class="btn b2" id="t-hab">Tout voir</button></div><div class="coches">${H.map(x => `<button data-h="${x.id}" aria-pressed="${!!h[x.id]}"><span class="rd">${ic('ok')}</span>${x.n}</button>`).join('')}</div></section></div></div>`;
   chambre($('#p'), 'repos', { auto: 1, angles: [0, 1, 2], marge: () => ({ h: 26, b: (document.querySelector('.hero .carte')?.offsetHeight || 150) + 14 }) });
   const va = x => () => { vue = x; ouvrir(); }, re = () => { sauver(); const y = scrollY; aujourdhui(); scrollTo(0, y); };
-  $('#go').onclick = () => B ? jouer() : detail(n); $('#t-mont').onclick = va('mont'); $('#t-hab').onclick = va('hab'); if (rec) $('#t-rec').onclick = () => recette(rec.id);
+  $('#go').onclick = () => B ? jouer() : detail(n); $('#t-mont').onclick = va('mont'); $('#t-ext').onclick = va('ext'); $('#t-hab').onclick = va('hab'); if (rec) $('#t-rec').onclick = () => recette(rec.id);
   if ($('#t-corps')) $('#t-corps').onclick = () => { va('moi')(); if (!der) $('#mesurer')?.click(); }; if ($('#t-bib')) $('#t-bib').onclick = () => { va('moi')(); $('#biblio').click(); };
   if (!p.cibles) { $('#cib-oui').onclick = () => reglerCibles(re); $('#cib-non').onclick = () => { p.cibles = []; re(); toast('Tu peux changer d’avis dans Moi'); }; }
   if ($('#t-pas')) $('#t-pas').onclick = va('pas'); brancherConseil(re);
@@ -372,7 +378,7 @@ function bloc(direct) {                            // un mouvement à faire ; di
   cadre(b, attente ? 'Mets-toi en place' : '', `<div class="ligne" style="align-items:flex-end"><div class="g"><p class="soft">${info}</p><h2>${b.test ? 'Mini-test du refuge' : x.n}</h2>${attente ? `<p class="soft" id="but">${b.s ? b.s + ' secondes' : b.r + ' reps'}, ça démarre tout seul</p>` : ''}</div><p class="gros" id="gros">${attente ? `<span id="tps">${d}</span><span style="font-size:22px"> s</span>` : but}</p></div>
     ${b.s || auto() ? '<div class="jauge"><i id="jg"></i></div>' : ''}
     <div class="ligne"><button class="btn g" id="act"></button>${auto() ? `<button class="rond d" id="pau" aria-label="Pause">${ic('pause')}</button>` : ''}<button class="rond d" id="ps" aria-label="Passer ce mouvement">${ic('passer')}</button></div>
-    ${ech && ech.length > 1 ? `<div class="ligne">${pos > 0 ? `<button class="btn b2 g" data-d="-1">${ic('moins')}Plus facile</button>` : ''}${pos < ech.length - 1 ? `<button class="btn b2 g" data-d="1">${ic('plus')}Plus dur</button>` : ''}</div>` : ''}
+    ${b.neuf ? `<div class="ligne"><button class="btn b2 g" id="habituel">${ic('refaire')}Mon mouvement habituel</button></div>` : ech && ech.length > 1 ? `<div class="ligne">${pos > 0 ? `<button class="btn b2 g" data-d="-1">${ic('moins')}Plus facile</button>` : ''}${pos < ech.length - 1 ? `<button class="btn b2 g" data-d="1">${ic('plus')}Plus dur</button>` : ''}</div>` : ''}
     ${conseils(b)}<p class="soft petit">${C.n < 3 && C.i === 0 ? 'Douleur dans la poitrine, vertige ou douleur vive : arrête-toi. ' : ''}${x.x}</p>`);
   jeu.g = scene3(b.id, { onPhase: l => { const g = $('#geste'); if (g && l && jeu?.ph !== 'place') g.textContent = l; }, onRep: r => { if (b.r && r && r <= b.r && jeu?.ph === 'go' && !jeu.fin) { son(430, .05); } } }); jeu.g.mirror(C.cote);
   if (calme) { $('#p').onclick = () => jeu.g.pause = !jeu.g.pause; }
@@ -384,7 +390,7 @@ function bloc(direct) {                            // un mouvement à faire ; di
     const milieu = e => { if (rappel && !ditE && e > Math.max(4, jeu.tot * .4) && !parle()) { ditE = 1; dire(rappel); } };
     if (b.s) { minuteur(b.s, fait); jeu.tic = milieu; }
     else {
-      const cyc = g.total / (g.k.length > 2 ? 2 : 1) * rythme(); let n = 0; g.vit = 1 / rythme();
+      const cyc = g.total / (!x.cyc && g.k.length > 2 ? 2 : 1) * rythme(); let n = 0; g.vit = 1 / rythme();
       $('#gros').innerHTML = `<span id="cpt">0</span><span style="font-size:22px"> / ${b.r}</span>`;
       minuteur(b.r * cyc + 4, fait);
       jeu.tic = e => { milieu(e); const m = Math.min(b.r, Math.floor(e / cyc)); if (m === n) return; n = m; const q = $('#cpt'); if (q) q.textContent = m; if (m === b.r) { const w = $('#geste'); if (w) w.textContent = 'Termine tranquillement'; g.pause = true; if (!parle()) dire('Termine tranquillement.'); } else { son(430, .05); if (m === b.r - 1 && !parle()) dire('Encore une.'); } };
@@ -401,7 +407,8 @@ function bloc(direct) {                            // un mouvement à faire ; di
   if (pau) pau.onclick = () => jeu.pause ? reprendre() : pauser('main');
   if ($('#ree')) $('#ree').onclick = () => { if (!S.regl.voix) { S.regl.voix = true; sauver(); } jeu.redire(); };
   $('#ps').onclick = () => { jeu.fin = 0; C.i++; C.k = 0; C.cote = 0; sauver(); bloc(); };
-  app.querySelectorAll('[data-d]').forEach(z => z.onclick = () => { S.niv[b.p] = Math.max(0, pos + +z.dataset.d + (z.dataset.d < 0 ? .5 : 0)); const nv = choisir(b.p, S, C.n); C.blocs[C.i] = { ...nv, g: b.g, n: b.n }; C.cote = 0; sauver(); bloc(); toast(+z.dataset.d < 0 ? 'Version plus douce, retenue pour la suite' : 'Un cran au-dessus'); });
+  if ($('#habituel')) $('#habituel').onclick = () => { const a = S.appris; S.appris = {}; const nv = choisir(b.p, S, C.n); S.appris = a; C.blocs[C.i] = { ...nv, g: b.g, n: b.n }; C.cote = 0; sauver(); bloc(); };
+  app.querySelectorAll('[data-d]').forEach(z => z.onclick = () => { S.niv[b.p] = Math.max(0, pos + +z.dataset.d + (z.dataset.d < 0 ? .5 : 0)); const nv = choisir(b.p, { ...S, appris: {} }, C.n); C.blocs[C.i] = { ...nv, g: b.g, n: b.n }; C.cote = 0; sauver(); bloc(); toast(+z.dataset.d < 0 ? 'Version plus douce, retenue pour la suite' : 'Un cran au-dessus'); });
   jeu.maj(); if (dit) dire(dit);
   if (attente) minuteur(d, lance); else if (auto()) lance(); else if (b.s && C.cote) { act.innerHTML = 'Change de côté'; setTimeout(() => { if (jeu && act.isConnected && !jeu.fin) lance(); }, 4000); }
 }
@@ -600,17 +607,19 @@ function habitudes() {
 /* ---------- Progrès ---------- */
 function progres() {
   const n = etape(), m = exped(n), z = campDe(n); zone(n); const T = S.tests, mx = Math.max(20, ...T.map(t => t.v)), H = S.hist.slice(m * NB);
-  const re = S.hist.filter(h => h.re).length;
+  const re = S.hist.filter(h => h.re).length, mins = S.hist.reduce((a, h) => a + (h.m || 0), 0) + (S.ext || []).reduce((a, e) => a + Math.round(e.min * e.fini), 0), E = S.ext || [];
   app.innerHTML = `<div class="page"><header class="tete"><h1>${n ? `${n} pierre${n > 1 ? 's' : ''} posée${n > 1 ? 's' : ''}` : 'Ta première pierre t’attend'}</h1><p class="soft">${n ? 'Chaque séance en ajoute une. Aucune ne s’enlève jamais.' : 'Une séance, une pierre. Elle ne s’enlève jamais, même après une pause.'}</p></header><div class="bento">
   <section class="tu v2 petrole" style="align-items:center;text-align:center"><p class="titre">${CAMPS[z].n}</p><div style="width:min(100%,170px);margin:auto">${cairn(H.length - z * 6, z, H.slice(z * 6))}</div><p><b>${H.length - z * 6} sur 6</b></p></section>
   <section class="tu"><p class="titre">Altitude</p><p class="num bas"><span data-cpt="${altitude(n)}">${altitude(n).toLocaleString('fr-FR')}</span><small>m</small></p></section>
-  <section class="tu moutarde"><p class="titre">Temps bougé</p><p class="num bas"><span data-cpt="${S.hist.reduce((a, h) => a + (h.m || 0), 0)}">${S.hist.reduce((a, h) => a + (h.m || 0), 0).toLocaleString('fr-FR')}</span><small>min</small></p></section>
+  <section class="tu moutarde"><p class="titre">Temps bougé</p><p class="num bas"><span data-cpt="${mins}">${mins.toLocaleString('fr-FR')}</span><small>min</small></p></section>
   ${Object.keys(S.pas).length ? `<button class="tu x2" id="pr-pas" style="text-align:left"><span class="titre">Tes pas, 7 derniers jours</span><span class="num">${fr(moyPas(joursPas(S, jourCle(), 8)).m ?? S.pas[jourCle()] ?? 0)}<small>par jour</small></span>${miniPas(butPas(S)?.v)}<span class="soft petit">Voir l’historique</span></button>` : ''}
+  <button class="tu x2" id="pr-ext" style="text-align:left"><span class="titre">Séances vidéo</span><span class="num">${E.length}${E.length ? `<small>soit ${E.reduce((a, e) => a + e.min, 0)} min</small>` : ''}</span><span class="soft petit">${E.length ? 'Voir la liste ou en ajouter une' : 'Tu suis une vidéo de temps en temps ? Note-la ici.'}</span></button>
   <section class="tu x2"><p class="titre">Retours après une pause</p><div class="ligne"><p class="num">${re}</p><p class="soft petit g">${re ? 'La partie la plus difficile, et tu l’as faite.' : 'Une pause arrivera. Revenir compte autant que venir.'}</p></div></section>
   <section class="tu x4"><h2>Tes cairns</h2><div class="cairns">${CAMPS.map((c, i) => `<div>${cairn(Math.max(0, Math.min(6, H.length - i * 6)), i, H.slice(i * 6))}<b>${c.n}</b><p class="soft petit">${H.length >= i * 6 + 6 ? c.gain : `${Math.max(0, Math.min(6, H.length - i * 6))} sur 6`}</p></div>`).join('')}</div></section>
   <section class="tu x2"><h2>Mini-test des refuges</h2>${T.length ? `<div class="pile" style="gap:8px">${T.slice(-8).map(t => `<div class="bar"><span>Étape ${t.n + 1}</span><i style="width:${t.v / mx * 100}%"></i><b>${t.v}</b></div>`).join('')}</div><p class="soft petit">Levers de chaise en 30 secondes.</p>` : `<p class="soft">Le premier arrive à l’étape 6 : combien de levers de chaise en 30 secondes ? Il revient toutes les six étapes pour mesurer le chemin.</p>`}</section>
   <section class="tu x2"><h2>Tes niveaux</h2>${Object.keys(ECHELLES).filter(p => !ECHELLES[p].tourne && (!ECHELLES[p].cible || S.profil.cibles?.includes(ECHELLES[p].cible))).map(p => { const l = echelle(p, S.profil), v = Math.min(l.length, S.niv[p] || 0); return `<div><div class="ligne"><b class="g">${ECHELLES[p].nom}</b><span class="soft petit">${EXOS[l[Math.min(l.length - 1, Math.floor(v))]].n}</span></div><div style="display:flex;gap:4px;margin-top:5px">${l.map((_, i) => `<span class="jauge" style="flex:1"><i style="width:${Math.max(i ? 0 : 6, Math.min(1, v - i) * 100)}%;background:var(--jauge)"></i></span>`).join('')}</div></div>`; }).join('')}</section>
   ${n ? `<section class="tu x4"><h2>Dernières séances</h2><div>${S.hist.slice(-8).reverse().map(h => `<div class="ligne" style="padding:10px 0;border-bottom:1px solid var(--line)"><b class="g">${h.n + 1}. ${nomEtape(h.n)}</b><span class="soft petit">${new Date(h.t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}, ${{ facile: 'facile', bien: 'juste bien', dur: 'dur' }[h.r]}</span></div>`).join('')}</div></section>` : ''}</div></div>`;
+  $('#pr-ext').onclick = () => { vue = 'ext'; ouvrir(); };
   if ($('#pr-pas')) $('#pr-pas').onclick = () => { vue = 'pas'; ouvrir(); };
 }
 
@@ -625,14 +634,14 @@ function moi() {
   <section class="tu x4"><h2>Ton guide</h2><div class="seg">${Object.keys(LOOKS).map(k => `<button data-g="${k}" aria-pressed="${p.guide === k}">${LOOKS[k].nom}</button>`).join('')}</div>
   ${p.guide === 'moi' ? '' : '<div id="p" style="height:180px"></div>'}<div class="choix deux">${[['t:nuit', 'Brassière et short noirs', 1], ['t:corail', 'Brassière et short rose poudré', 1], ...CAMPS.map((c, i) => ['t:' + c.ten, c.gain, gagne(i), c.n]), ['a:', 'Sans accessoire', 1], ...CAMPS.flatMap((c, i) => c.acc ? [['a:' + c.acc, c.gacc, gagne(i), c.n]] : [])].map(([k, t, ok, ou]) => ok ? `<button data-eq="${k}" aria-pressed="${k[0] === 't' ? S.regl.tenue === k.slice(2) : S.regl.acc === k.slice(2)}">${teinte(k)}<span style="flex:1">${t}</span>${ic('ok')}</button>` : `<button disabled style="color:var(--soft);cursor:default">${teinte(k)}<span style="flex:1">${t}<br><span class="petit">Au bout du camp « ${ou} »</span></span></button>`).join('')}</div></section>
   <section class="tu x4 menu">${I.map(i => `<button id="${i[0]}">${ic(i[1])}${i[2]}${ic('suite')}</button>`).join('')}</section>
-  </div><p class="soft petit" style="padding:18px 6px 0">Cairn donne des conseils généraux et ne remplace pas un médecin. Douleur dans la poitrine, malaise : arrête-toi et appelle le 15 ou le 112. Icônes : Lucide. Corps 3D : MakeHuman, adapté. <span data-ou></span></p></div>`;
+  </div><p class="soft petit" style="padding:18px 6px 0">Cairn donne des conseils généraux et ne remplace pas un médecin. Douleur dans la poitrine, malaise : arrête-toi et appelle le 15 ou le 112. Icônes : Lucide. Corps 3D : MakeHuman, adapté. Noms d’exercices : <a href="https://movekit.com" target="_blank" rel="noopener">MoveKit</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, sélection adaptée. <span data-ou></span></p></div>`;
   if ($('#p')) G($('#p'), 'repos'); const re = () => { sauver(); const y = scrollY, o = app.querySelector('details')?.open; moi(); const e = app.querySelector('details'); if (o && e) e.open = true; scrollTo(0, y); }; brancherCorps(re);
   app.querySelectorAll('[data-du]').forEach(b => b.onclick = () => { p.duree = +b.dataset.du; S.cur = null; re(); });
   app.querySelectorAll('[data-jo]').forEach(b => b.onclick = () => { p.jours = +b.dataset.jo; re(); });
   app.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { p.guide = S.quiz.guide = b.dataset.g; re(); });
   app.querySelectorAll('[data-eq]').forEach(b => b.onclick = () => { const k = b.dataset.eq; S.regl[k[0] === 't' ? 'tenue' : 'acc'] = k.slice(2); re(); });
   brancherCibles($('#cib'), re);
-  $('#biblio').onclick = () => { ouvrirDlg(`<h2 style="padding:10px 52px 0 0">Tous les mouvements</h2><div class="tuiles">${Object.keys(EXOS).filter(k => !EXOS[k].cache).map(k => `<button data-e="${k}"><div class="t"></div>${EXOS[k].n}</button>`).join('')}</div>`, () => dlg.querySelectorAll('[data-e]').forEach(b => { const g = G(b.firstChild, b.dataset.e, { fixe: 1 }); g.t = g.k[0].w + g.k[1].d * .9; g.draw(); b.onclick = () => fiche(b.dataset.e); })); };
+  $('#biblio').onclick = () => { ouvrirDlg(`<h2 style="padding:10px 52px 0 0">Tous les mouvements</h2><div class="tuiles">${visibles(S).map(k => `<button data-e="${k}"><div class="t"></div>${EXOS[k].n}</button>`).join('')}</div>`, () => dlg.querySelectorAll('[data-e]').forEach(b => { const g = G(b.firstChild, b.dataset.e, { fixe: 1 }); g.t = g.k[0].w + g.k[1].d * .9; g.draw(); b.onclick = () => fiche(b.dataset.e); })); };
   $('#science').onclick = () => ouvrirDlg(`<h2 style="padding:10px 52px 0 0">Ce que dit la science, et ce que Cairn en fait</h2>${SCIENCE.map(s => `<article class="sci"><h3>${s.t}</h3><p>${s.d}</p><p class="a"><b>Dans l’appli.</b> ${s.a}</p><a class="petit" href="${s.u}" target="_blank" rel="noopener">${s.s}</a></article>`).join('')}<p class="soft petit">Les études portent sur des moyennes. Ton ressenti reste le meilleur réglage.</p>`);
   $('#refaire').onclick = () => ouvrirDlg(`<h2 style="padding-right:52px">Refaire le test ?</h2><p>Tes pierres et ton altitude restent. Seuls le niveau et les réglages sont recalculés.</p><button class="btn" id="oui">Refaire le test</button>`, () => $('#oui').onclick = () => { dlg.close(); S.qi = 0; S.accord = false; sauver(); question(); });
   $('#raz').onclick = () => ouvrirDlg(`<h2 style="padding-right:52px">Tout effacer ?</h2><p>Tes ${n} étapes, ton profil et tes habitudes seront supprimés. C’est définitif.</p><button class="btn" id="oui">Effacer et recommencer</button><button class="btn b2" id="non">Garder ma progression</button>`, () => { $('#non').onclick = () => dlg.close(); $('#oui').onclick = () => { dlg.close(); S = etatNeuf(); S.v3 = 1; S.raz = Date.now(); majCorps(); sauver(); accueil(); }; });
@@ -640,7 +649,7 @@ function moi() {
   $('#sons').onclick = sons; $('#installer').onclick = installer; $('#agenda').onclick = agenda; $('#relier').onclick = () => guidePas(re);
 }
 function importer() {
-  ouvrirDlg(`<h2 style="padding-right:52px">Coller ton code</h2><textarea id="ci" rows="5" aria-label="Code de sauvegarde"></textarea><p id="err" class="soft">Il remplace ce qui est enregistré ici.</p><button class="btn" id="cok">Restaurer</button>`, () => $('#cok').onclick = () => { try { const x = JSON.parse(decodeURIComponent(escape(atob($('#ci').value.trim())))); if (!x.v || !Array.isArray(x.hist)) throw 0; S = { ...etatNeuf(), ...x }; S.raz = Date.now() - 1; sauver(); dlg.close(); vue = 'auj'; ouvrir(); toast('Progression restaurée'); } catch { $('#err').textContent = 'Ce code est incomplet. Recopie-le en entier depuis l’autre appareil.'; } });
+  ouvrirDlg(`<h2 style="padding-right:52px">Coller ton code</h2><textarea id="ci" rows="5" aria-label="Code de sauvegarde"></textarea><p id="err" class="soft">Il remplace ce qui est enregistré ici.</p><button class="btn" id="cok">Restaurer</button>`, () => $('#cok').onclick = () => { try { const x = JSON.parse(decodeURIComponent(escape(atob($('#ci').value.trim())))); if (!x.v || !Array.isArray(x.hist)) throw 0; S = propreExt({ ...etatNeuf(), ...x }); S.raz = Date.now() - 1; sauver(); dlg.close(); vue = 'auj'; ouvrir(); toast('Progression restaurée'); } catch { $('#err').textContent = 'Ce code est incomplet. Recopie-le en entier depuis l’autre appareil.'; } });
 }
 let invite = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); invite = e; });
 function installer() {
@@ -659,7 +668,7 @@ function agenda() {
 new MutationObserver(L => { for (const m of L) for (const n of m.addedNodes) { const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); let t = n.nodeType === 3 ? n : w.nextNode(); while (t) { if (/ [?!:;»]|« | €| min\b/.test(t.data) && t.parentNode?.tagName !== 'TEXTAREA') t.data = t.data.replace(/ ([?!:;»€]|min\b)/g, '\u00a0$1').replace(/« /g, '«\u00a0'); t = w.nextNode(); } } }).observe(document.body, { childList: true, subtree: true });
 
 /* ---------- Navigation ---------- */
-const VUES = { auj: ['maison', 'Accueil', aujourdhui], mont: ['trajet', 'Parcours', montagne], cuisine: ['cuisine', 'Cuisine', cuisine], prog: ['progres', 'Progrès', progres], moi: ['moi', 'Moi', moi], hab: ['habitudes', 'Habitudes', habitudes], pas: ['pas', 'Marche', marche] }, ONGLETS = Object.keys(VUES).slice(0, 5);
+const VUES = { auj: ['maison', 'Accueil', aujourdhui], mont: ['trajet', 'Parcours', montagne], cuisine: ['cuisine', 'Cuisine', cuisine], prog: ['progres', 'Progrès', progres], moi: ['moi', 'Moi', moi], hab: ['habitudes', 'Habitudes', habitudes], pas: ['pas', 'Marche', marche], ext: ['video', 'Séance vidéo', dehors] }, ONGLETS = Object.keys(VUES).slice(0, 5);
 function ouvrir() {
   if (!S.v3) { if (S.profil) { S.profil.guide = S.quiz.guide = 'moi'; if (S.regl.tenue === 'corail') S.regl.tenue = 'nuit'; if (S.profil.kg && !S.mes?.length) S.mes = [{ d: jourCle(), kg: S.profil.kg }]; } S.v3 = 1; }
   if (!S.regl.coach) { S.regl.coach = 1; S.regl.voix = true; }
@@ -670,7 +679,7 @@ function ouvrir() {
   if (S.qi >= 0 && S.qi < QUIZ.length && (S.profil || S.quiz.nom != null)) return question();
   if (!S.profil) return accueil();
   if (!nav.children.length) { nav.innerHTML = ONGLETS.map(k => `<button data-n="${k}">${ic(VUES[k][0])}${VUES[k][1]}</button>`).join(''); nav.querySelectorAll('button').forEach(b => b.onclick = () => { vue = b.dataset.n; ouvrir(); }); }
-  nav.hidden = false; const o = vue === 'hab' || vue === 'pas' ? 'auj' : vue; nav.style.setProperty('--i', ONGLETS.indexOf(o)); nav.querySelectorAll('button').forEach(b => b.dataset.n === o ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  nav.hidden = false; const o = vue === 'hab' || vue === 'pas' || vue === 'ext' ? 'auj' : vue; nav.style.setProperty('--i', ONGLETS.indexOf(o)); nav.querySelectorAll('button').forEach(b => b.dataset.n === o ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   scrollTo(0, 0); VUES[vue][2](); app.classList.add('entre'); clearTimeout(ouvrir.t); ouvrir.t = setTimeout(() => app.classList.remove('entre'), 1100); compter(); majSauve();
 }
 ouvrir();

@@ -2,7 +2,7 @@
 const NB = 36;
 const jourCle = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const lundi = (d = new Date()) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return x; };
-const etatNeuf = () => ({ v: 1, id: Math.random().toString(36).slice(2), maj: 0, quiz: {}, qi: -1, q2: 0, profil: null, niv: {}, hist: [], cur: null, tests: [], hab: {}, pas: {}, courses: {}, regl: { son: true, voix: false, acc: '', tenue: 'nuit' }, vus: {}, mes: [], taille: null });
+const etatNeuf = () => ({ v: 1, id: Math.random().toString(36).slice(2), maj: 0, quiz: {}, qi: -1, q2: 0, profil: null, niv: {}, hist: [], ext: [], appris: {}, noms: {}, cur: null, tests: [], hab: {}, pas: {}, courses: {}, regl: { son: true, voix: false, acc: '', tenue: 'nuit' }, vus: {}, mes: [], taille: null });
 
 function creerProfil(q) {
   const n = k => parseInt(q[k]) || 0, z = (q.zones || []).filter(x => x !== 'aucune'), s = (q.sante || []).filter(x => x !== 'rien');
@@ -22,11 +22,74 @@ function creerProfil(q) {
 }
 const echelle = (p, prof) => { const e = ECHELLES[p]; for (const z of ['genoux', 'dos', 'epaules', 'poignets']) if (prof.zones.includes(z) && e.alt[z]) return e.alt[z]; return e.l; };
 function choisir(p, S, n) {                       // mouvement et dosage du jour
-  const l = echelle(p, S.profil), v = S.niv[p] || 0, e = ECHELLES[p];
+  const l = echelle(p, S.profil), v = S.niv[p] || 0, e = ECHELLES[p], neuf = appris(p, S, n);
+  if (neuf) { const x = EXOS[neuf], [a, b] = x.r || x.s, q = a + (b - a) * Math.max(0, Math.min(1, (v - x.min) / 2)); return { id: neuf, p, [x.r ? 'r' : 's']: x.s ? Math.round(q / 5) * 5 : Math.round(q), neuf: 1 }; }
   const i = e.tourne ? Math.floor(n / 2) % l.length : Math.min(l.length - 1, Math.floor(v));
   const f = e.tourne ? Math.min(1.2, n / 30) : Math.min(1.3, v - i), id = l[i], x = EXOS[id];
   const [a, b] = x.r || x.s, q = Math.round(a + (b - a) * f);
   return { id, p, [x.r ? 'r' : 's']: x.s ? Math.round(q / 5) * 5 : q };
+}
+/* ---------- Séances faites ailleurs (vidéo YouTube, réel…) ----------
+   S.ext = [{ id, t, url, titre, min, r, fini, mv: [{ id, nom, n, w, r, g, z, zi }] }]. Elles ne font jamais avancer l'étape :
+   on garde les faits bruts et on recalcule leurs effets à chaque fois. Les seuils sont des réglages prudents, pas des mesures. */
+const SOUPLE = ['chatvache', 'enfant', 'hanche', 'respi', 'bras'];
+const genreDe = id => EXOS[id].cardio || ECHELLES.cardio.l.includes(id) ? 'cardio' : SOUPLE.includes(id) ? 'souplesse' : 'force';
+const zonesDe = id => ({ z: Object.keys(CIBLES).filter(c => CIBLES[c].d.includes(id)), zi: Object.keys(CIBLES).filter(c => CIBLES[c].i.includes(id)) });
+/* Ce que vaut un passage, en séries : 30 à 60 secondes = une série */
+const passage = x => x.r ? (x.r < 5 ? .5 : 1) : !x.w ? 1 : x.w < 15 ? 0 : x.w < 30 ? .5 : x.w <= 60 ? 1 : Math.min(2, x.w / 45);
+function creditsExt(e) {                          // séries par zone : 1 en direct, 0,5 en partie, 6 au plus
+  const C = {}, f = (e.r === 'facile' ? .5 : 1) * (e.fini || 1);
+  for (const x of e.mv) if (x.g === 'force') { const v = (x.n || 1) * passage(x) * f, k = x.id && EXOS[x.id] ? zonesDe(x.id) : x; for (const c of k.z || []) C[c] = (C[c] || 0) + v; for (const c of k.zi || []) C[c] = (C[c] || 0) + v / 2; }
+  for (const c in C) C[c] = Math.min(6, Math.round(C[c] * 10) / 10); return C;
+}
+const compteExt = e => e.min >= 10 && e.mv.some(x => x.g !== 'souplesse');      // assez longue pour compter dans la semaine
+function restes(S, now = Date.now()) {            // ce qu'il reste à récupérer, zone par zone
+  const R = {};
+  for (const e of S.ext || []) {
+    const h = (now - e.t) / 36e5; if (h < 0 || h > 72) continue; const C = creditsExt(e), plus = (c, v, f) => { if (h < f) R[c] = (R[c] || 0) + v * (1 - h / f); };
+    for (const c in C) plus(c, C[c], C[c] < .75 ? 0 : e.r === 'dur' && C[c] >= 1.5 || C[c] > 3.5 ? 72 : C[c] > 1.5 ? 48 : 30);
+    if (e.r === 'dur' && e.min * (e.fini || 1) >= 20 && e.mv.some(x => x.g === 'cardio')) plus('cuisses', 1.5, 24);
+  }
+  return R;
+}
+function alleger(coeur, S, n) {                   // une série en moins, ou un autre mouvement si la zone a déjà beaucoup donné
+  const R = restes(S); if (!Object.keys(R).length) return;
+  const F = id => Math.max(0, ...zonesDe(id).z.map(c => R[c] || 0));
+  coeur.forEach((b, i) => {
+    const f = b.p === 'cardio' ? 0 : F(b.id); if (f < 1) return;
+    if (f >= 3) { const pris = new Set(coeur.flatMap(x => [x.p, x.id])), l = ['squat', 'push', 'pull', 'hinge', 'press', 'pull2', 'core'].filter(p => !pris.has(p)).map(p => choisir(p, S, n)).filter(x => !pris.has(x.id) && F(x.id) < 1).sort((a, c) => F(a.id) - F(c.id)); if (l[0]) { coeur[i] = { ...l[0], g: b.g, n: Math.min(b.n, 3), aj: 'autre' }; return; } if (b.n < 2) return; b.n = 1; }
+    else if (b.n > 1) b.n--; else return;
+    b.aj = 'moins';
+  });
+}
+/* Une sauvegarde relue peut être abîmée ou modifiée : on ne garde que ce qui a la bonne forme */
+function propreExt(S) {
+  const nb = (v, a, b, d = null) => v !== null && v !== '' && isFinite(v) && typeof v !== 'object' ? Math.max(a, Math.min(b, +v)) : d, obj = v => v && typeof v === 'object' && !Array.isArray(v), zo = v => Array.isArray(v) ? v.filter(z => typeof z === 'string' && Object.hasOwn(CIBLES, z)) : [], ge = g => ['force', 'cardio', 'souplesse'].includes(g) ? g : 'force', tx = (v, n) => typeof v === 'string' ? v.slice(0, n) : '', ID = v => typeof v === 'string' && Object.hasOwn(EXOS, v);
+  S.ext = (Array.isArray(S.ext) ? S.ext : []).filter(e => obj(e) && Array.isArray(e.mv) && /^[\w-]{1,20}$/.test(e.id) && nb(e.t, 1, 1e14)).map(e => ({ id: String(e.id), t: nb(e.t, 1, 1e14), src: tx(e.src, 60), url: /^https:\/\//.test(e.url) ? tx(e.url, 600) : '', titre: tx(e.titre, 90) || 'Séance vidéo', min: Math.round(nb(e.min, 1, 240, 1)), r: ['facile', 'bien', 'dur'].includes(e.r) ? e.r : '', fini: e.fini === .5 ? .5 : 1, niv: Object.fromEntries(Object.entries(obj(e.niv) ? e.niv : {}).filter(([p, d]) => Object.hasOwn(ECHELLES, p) && d > 0 && d <= .1)),
+    mv: e.mv.filter(obj).slice(0, 60).map(x => ({ id: ID(x.id) ? x.id : null, ...(typeof x.k === 'string' ? { k: x.k.slice(0, 20) } : {}), nom: tx(x.nom, 90) || 'Mouvement', n: Math.round(nb(x.n, 1, 12, 1)), w: nb(x.w, 1, 14400), r: nb(x.r, 1, 200), g: ge(x.g), ...(ID(x.id) ? {} : { z: zo(x.z), zi: zo(x.zi) }) })) }));
+  S.extX = (Array.isArray(S.extX) ? S.extX : []).filter(i => typeof i === 'string');
+  S.appris = Object.fromEntries(Object.entries(obj(S.appris) ? S.appris : {}).filter(([k, v]) => ID(k) && nb(v, 0, 1e6) !== null).map(([k, v]) => [k, +v]));
+  S.noms = Object.fromEntries(Object.entries(obj(S.noms) ? S.noms : {}).filter(([, v]) => obj(v) && (typeof v.id === 'string' || typeof v.n === 'string')).map(([k, v]) => [k, typeof v.id === 'string' ? { id: v.id } : { n: tx(v.n, 60), g: ge(v.g), z: zo(v.z), zi: zo(v.zi) }]));
+  return S;
+}
+const dernierEffort = S => Math.max(0, S.hist.at(-1)?.t || 0, ...(S.ext || []).filter(compteExt).map(e => e.t));
+function noterExt(S, e) {                         // facile et déjà au niveau : un petit cran, une fois par semaine et par famille
+  S.ext ||= []; const vieux = S.ext.find(x => x.id === e.id); if (vieux) oterExt(S, vieux.id, 1); e.niv = {};
+  if (e.r === 'facile' && e.fini === 1 && !S.profil.prudent) for (const x of e.mv) if (x.id && x.g === 'force') for (const p in ECHELLES) {
+    const l = echelle(p, S.profil), v = S.niv[p] || 0; if (ECHELLES[p].tourne || e.niv[p] || l.indexOf(x.id) < Math.min(l.length - 1, Math.floor(v)) || l.indexOf(x.id) < 0 || S.ext.some(y => y.niv?.[p] && Math.abs(e.t - y.t) < 7 * 864e5)) continue;
+    const d = Math.min(.1, l.length + .3 - v); if (d > 0) { e.niv[p] = d; S.niv[p] = v + d; }
+  }
+  S.ext.push(e); S.ext.sort((a, b) => a.t - b.t); S.ext = S.ext.slice(-150); return e;
+}
+function oterExt(S, id, garde) {
+  const e = (S.ext || []).find(x => x.id === id); if (!e) return; for (const p in e.niv || {}) S.niv[p] = Math.max(0, S.niv[p] - e.niv[p]);
+  S.ext = S.ext.filter(x => x.id !== id); if (!garde) S.extX = [...(S.extX || []), id].slice(-60);
+}
+/* Mouvements appris dans une vidéo : S.appris = { id: numéro d'étape au moment de l'ajout }. Trois étapes sur six, à la place du mouvement habituel de la famille */
+const refusAppris = (id, P) => { const x = EXOS[id], n = (x.non || []).filter(z => P.zones.includes(z)); return n.length ? 'zone' : x.saut && (P.prudent || P.age === 'ado') ? 'saut' : ''; };
+function appris(p, S, n) {
+  const L = Object.keys(S.appris || {}).filter(k => S.appris[k] && EXOS[k]?.p === p && !refusAppris(k, S.profil) && (S.niv[p] || 0) >= EXOS[k].min).sort((a, b) => S.appris[a] - S.appris[b]); if (!L.length || n < 3) return '';
+  const k = Math.floor(Math.max(0, n - Math.min(...L.map(x => S.appris[x]))) / 3); return n >= S.appris[L[0]] && k % 2 === 0 ? L.filter(x => n >= S.appris[x])[(k >> 1) % L.filter(x => n >= S.appris[x]).length] : '';
 }
 const ROTATION = [['squat', 'push', 'pull', 'core', 'hinge', 'acc'], ['hinge', 'press', 'pull2', 'squat', 'core', 'acc'], ['squat', 'pull', 'push', 'hinge', 'core', 'acc']];
 /* Zones choisies : une par séance de 10 min (à tour de rôle), deux mouvements au plus pour les autres */
@@ -68,7 +131,8 @@ function seance(n, S, court) {                    // liste des blocs d'une étap
   const fin = court ? [] : z.includes('genoux') ? [c('respi', 60)] : p.duree === 10 ? [c('enfant', 40)] : [c('hanche', 30), c('enfant', 40)];
   if (!court && (p.but === 'stress' || p.duree === 30) && !z.includes('genoux')) fin.push(c('respi', p.but === 'stress' ? 90 : 60));
   const pas = court || n !== S.hist.length ? '' : etatPas(S);        // la marche d'hier et du jour ajuste la séance
-  if (pas === 'charge') for (const b of coeur) if (['squat', 'hinge', 'fes'].includes(b.p) && b.n > 1) b.n--;
+  if (n === S.hist.length && S.prevu !== n) alleger(coeur, S, n);    // une séance faite ailleurs a déjà fait travailler ces muscles
+  if (pas === 'charge') for (const b of coeur) if (['squat', 'hinge', 'fes'].includes(b.p) && b.n > 1 && !b.aj) b.n--;
   if (pas === 'calme') chaud[0].s = 60;
   const tout = () => [...chaud, ...col, ...coeur, ...fin], max = p.duree + 2;
   if (!court) while (duree(tout(), S) > max) {     // le temps promis est respecté
@@ -82,7 +146,7 @@ function seance(n, S, court) {                    // liste des blocs d'une étap
 }
 const REPOS = S => S.profil.prudent ? 60 : 45;
 function duree(B, S) {                            // minutes estimées
-  let t = 0; for (const b of B) { const x = EXOS[b.id], u = x.uni ? 2 : 1; const cyc = x.k.reduce((s, f) => s + (f.d ?? 1.5) + (f.w ?? .25), 0) / (x.k.length > 2 ? 2 : 1);
+  let t = 0; for (const b of B) { const x = EXOS[b.id], u = x.uni ? 2 : 1; const cyc = x.k.reduce((s, f) => s + (f.d ?? 1.5) + (f.w ?? .25), 0) / (!x.cyc && x.k.length > 2 ? 2 : 1);
     t += 15 + b.n * ((b.s || b.r * cyc * 1.12 + 4) * u + (u - 1) * 9) + (b.n - 1) * REPOS(S) + (b.g === 'La montée' ? 25 : 0); }
   return Math.max(4, Math.round(t / 60));
 }
@@ -95,15 +159,15 @@ function consignes(S, b, k) {                    // ce que dit le coach avant la
   return n === 0 ? `${c.p} ${c.f} ${c.m}` : n === 1 ? `${c.m} ${c.a[v % c.a.length]}` : c.a[v % c.a.length];
 }
 function finir(S, ressenti, cur) {                // enregistre la séance et ajuste les niveaux
-  const der = S.hist.at(-1), pause = der ? (Date.now() - der.t) / 864e5 : 0;
+  const der = dernierEffort(S), pause = der && S.hist.length ? (Date.now() - der) / 864e5 : 0;
   const pas = { facile: .34, bien: .2, dur: -.15 }[ressenti];
   for (const b of cur.blocs) if (b.p && !ECHELLES[b.p].tourne) S.niv[b.p] = Math.max(0, Math.min(echelle(b.p, S.profil).length + .3, (S.niv[b.p] || 0) + pas * (cur.court ? .5 : 1)));
   S.hist.push({ n: S.hist.length, t: Date.now(), r: ressenti, c: cur.court ? 1 : 0, m: cur.min, re: pause > Math.max(6, 14 / S.profil.jours + 2) ? 1 : 0 });
   S.cur = null;
 }
 function reprise(S) {                             // allège après une longue absence
-  const d = S.hist.at(-1); if (!d) return 0; const j = Math.floor((Date.now() - d.t) / 864e5);
-  if (j >= 10 && S.allege !== d.t) { S.allege = d.t; const k = j >= 21 ? .8 : .35; for (const p in S.niv) S.niv[p] = Math.max(0, S.niv[p] - k); }
+  if (!S.hist.length) return 0; const t = dernierEffort(S), j = Math.floor((Date.now() - t) / 864e5);
+  if (j >= 10 && !(S.allege >= t)) { S.allege = t; const k = j >= 21 ? .8 : .35; for (const p in S.niv) S.niv[p] = Math.max(0, S.niv[p] - k); }
   return j;
 }
 /* ---------- Courses ---------- */

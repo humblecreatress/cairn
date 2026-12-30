@@ -166,3 +166,7 @@ img.plat{object-fit:cover;border-radius:18px;display:block;background:var(--fill
 .legende{display:flex;flex-wrap:wrap;gap:4px 16px}.legende span{display:inline-flex;align-items:center;gap:6px}.legende .tiret{width:16px;border-top:2px dashed var(--ink)}.legende .pt{width:7px;height:7px;border-radius:50%;background:var(--act)}.legende .clair{width:10px;height:10px;border-radius:3px;background:light-dark(#8A5A44,#D9A98A);opacity:.45}
 .rond:disabled{opacity:.3}
 [hidden]{display:none!important}
+
+.mvs li{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}.mvs .nomv{flex:1;min-width:0;min-height:48px;text-align:left;padding:4px 0}.mvs .nbs{min-width:22px;text-align:center;font-variant-numeric:tabular-nums}.doute{display:inline-block;font-size:13px;font-weight:600;padding:1px 9px;border-radius:99px;background:var(--fill);color:var(--ink)}
+.bar.zb{grid-template-columns:minmax(0,150px) 1fr 34px;line-height:1.2}.mvs{list-style:none;margin:0;padding:0}.vigap{flex:none;width:112px;height:140px;border-radius:22px;background:var(--fill);overflow:hidden}.btn.colle{position:sticky;bottom:0;z-index:2}
+@media(max-width:350px){.seg button{font-size:14px;padding:4px 2px}}
