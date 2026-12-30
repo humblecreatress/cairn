@@ -44,7 +44,7 @@ const Scene3 = (() => {
 
   function poser(P, F, e, t) {
     const S = av.sq.bones, B = n => S[I[n]], P3 = (p, x) => F ? v(p[0] * K3, p[1] * K3 + BASE, x) : v(x, p[1] * K3 + BASE, p[0] * K3);
-    av.repos(); av.avantBras = /^plank|^enfant/.test(e.ident);
+    av.repos(); av.avantBras = /^plank|^enfant|^laterale/.test(e.ident);
     const dx = P.s[0] - P.h[0], dy = P.s[1] - P.h[1], incl = Math.atan2(dx, dy), c = F ? 0 : P.v[1], beta = borne(Math.atan(c / 26), -.75, .75), tete = P.v[0] * Math.PI / 180;
     const rot = a => F ? q().setFromAxisAngle(v(0, 0, 1), -a) : rx(a), souffle = Math.sin(t * 1.7) * .012;
     const h = P3(P.h, 0), hq = rot(incl - beta), cl = av.J[I['cuisse.L']], hj = av.J[I.hips];
@@ -57,11 +57,11 @@ const Scene3 = (() => {
       const k = s === '.L' ? 1 : -1;
       /* jambe */
       const A = B('cuisse' + s).getWorldPosition(v()), l1 = v(...av.J[I['tibia' + s]]).distanceTo(v(...av.J[I['cuisse' + s]])), l2 = v(...av.J[I['pied' + s]]).distanceTo(v(...av.J[I['tibia' + s]]));
-      const T = P3(f, F ? 0 : k * .92); let u = T.clone().sub(A).normalize();
-      const pole = F ? v(k * .45, 0, 1) : v(k * .12, -u.z * 0 + u.z, -u.y).normalize();
+      const T = P3(f, F ? (e.pz || 0) * K3 : k * .92); let u = T.clone().sub(A).normalize();
+      const pole = e.cote ? v(e.pz ? -1 : 0, 0, 1) : F ? v(k * .45, 0, 1) : v(k * .12, -u.z * 0 + u.z, -u.y).normalize();
       const g = deuxOs(A, 0, T, pole, l1, l2), fin = g.e.clone().sub(g.m);
       setMonde(B('cuisse' + s), base(g.m.clone().sub(A), g.axe).multiply(rep['c' + s])); setMonde(B('tibia' + s), base(fin, g.axe).multiply(rep['t' + s]));
-      const pr = -pa * Math.PI / 180, ouv = F ? k * .18 : k * .05; setMonde(B('pied' + s), q().setFromAxisAngle(v(0, 1, 0), ouv).multiply(rx(pr)));
+      const pr = -pa * Math.PI / 180, ouv = F ? k * .18 : k * .05; setMonde(B('pied' + s), e.cote ? rot(incl).multiply(rx(e.pz ? 1.5 : 0)) : q().setFromAxisAngle(v(0, 1, 0), ouv).multiply(rx(pr)));
       if (pa < 0 && f[1] < 26) setMonde(B('orteil' + s), q().setFromAxisAngle(v(0, 1, 0), ouv).multiply(rx(pr * .15)));
       /* bras */
       const E = B('bras' + s).getWorldPosition(v()), b1 = v(...av.J[I['avant' + s]]).distanceTo(v(...av.J[I['bras' + s]])), b2 = v(...av.J[I['main' + s]]).distanceTo(v(...av.J[I['avant' + s]])), pl = rep['pl' + s];
@@ -74,7 +74,7 @@ const Scene3 = (() => {
       let M = P3(m, F ? zf : k * lat), po, H, N;
       if (F) po = v(k, m[1] > 120 ? -.25 : -.1, m[1] > 120 ? .15 : -.75);
       else { const d2 = M.clone().sub(E).normalize(); po = v(k * .42, -d2.z, d2.y); if (po.length() < .3) po.set(k, 0, -1); if (couche && dx < 0 && !sol) po = v(k, -.8, 0); }
-      if (sol || table) { const y = table ? 57 * K3 + BASE + .1 : .42; H = v(0, 0, 1); N = v(0, -1, 0); M.y = y; if (sol && av.avantBras) { M.z -= pl; po = v(k * .12, .2, -1); } }
+      if (sol || table) { const y = table ? 57 * K3 + BASE + .1 : .42; H = v(0, 0, 1); N = v(0, -1, 0); M.y = y; if (sol && e.cote) { M.x = E.x; M.z = b2 + .1; po = v(0, -1, 0); } else if (sol && av.avantBras) { M.z -= pl; po = v(k * .12, .2, -1); } }
       else if (e.cuisine) { const c = cuisiniere(s, t); M = c.M; H = c.H; N = c.N; po = c.po; }
       else if (mur) { H = v(0, 1, 0); N = v(0, 0, 1); M.z = 62 * K3 - .28; M.y -= .3; }
       else { const D = M.clone().sub(E), n = D.length(), tot = b1 + b2 + pl, m2 = THREE.MathUtils.smoothstep(Math.hypot(m[0] - (F ? P.s[0] + k * 16 : P.s[0]), m[1] - P.s[1] + 2) / 56, .8, .95); M = E.clone().addScaledVector(D.normalize(), Math.min(n, tot) * (1 - m2) + tot * .985 * m2 - pl); }
@@ -124,7 +124,7 @@ const Scene3 = (() => {
   function decor(e, F) {
     if (props) { props.traverse(o => { o.geometry?.dispose(); }); scene.remove(props); }
     const g = props = new THREE.Group(), k = K3; scene.add(g); g.h = []; g.b = [];
-    if (e.tapis) { const m = boite(6.4, .16, 224 * k, mat('#D9B8AE', .85), 0, .08, 0, g); m.castShadow = false; }
+    if (e.tapis) { const m = boite(6.4, .16, 224 * k, mat('#D9B8AE', .85), 0, .08, 0, g); m.castShadow = false; if (F) m.rotation.y = Math.PI / 2; }
     if (e.mur) { const m = boite(9, 19, .5, mat('#F7EFE4', .95), 0, 9.5, 62 * k + .25, g); m.castShadow = false; boite(9, .7, .62, mat('#DDCBB6', .9), 0, .35, 62 * k + .2, g); }
     if (e.chaise != null) { const c = new THREE.Group(), b = mat('#C9A486', .6), p = mat('#9A765C', .6); c.position.z = e.chaise * k; if (e.chaiseInv) c.rotation.y = Math.PI; for (const x of [-1.7, 1.7]) for (const z of [-1.6, 1.6]) cyl(.16, 3.8, p, c, x, 1.9, z); boite(4, .4, 4, b, 0, 3.75, 0, c); for (const x of [-1.7, 1.7]) cyl(.15, 4.4, p, c, x, 6, -1.75); boite(4, 1.9, .3, b, 0, 7.6, -1.75, c); g.add(c); }
     if (e.table) { const b = mat('#C9A486', .6), p = mat('#9A765C', .6); boite(9, .5, 7, b, 0, 57 * k + BASE - .25, 77 * k, g); for (const x of [-4, 4]) for (const z of [50, 104]) cyl(.22, 5, p, g, x, 2.5, z * k); }
@@ -148,7 +148,7 @@ const Scene3 = (() => {
       g.vap.forEach((o, i) => { const u = (t * .22 + i / 5) % 1; o.position.set(CASS.x + Math.sin(i * 2.3 + u * 3) * .7, CASS.y + 1 + u * 5, CASS.z + .3 + Math.cos(i * 1.7) * .6); o.scale.setScalar(1.1 + u * 2.2); o.material.opacity = Math.sin(u * Math.PI) * .2; });
       return;
     }
-    if (e.poids === 'g') { g.h[0].position.copy(M['.L'].p).add(M['.R'].p).multiplyScalar(.5); g.h[0].quaternion.identity(); }
+    if (e.poids === 'g') { g.h[0].position.copy(M['.L'].p).add(M['.R'].p).multiplyScalar(.5); g.h[0].quaternion.identity(); if (e.ident === 'pontL') g.h[0].quaternion.setFromUnitVectors(Y, v(1, 0, 0)); }
     else g.h.forEach((h, i) => { const m = M[(i ? 1 : 0) ^ (g.mir && g.h.length < 2 ? 1 : 0) ? '.L' : '.R']; h.position.copy(m.p); h.quaternion.setFromUnitVectors(Y, m.ax); });
     if (g.b.length) { const [a, b] = [M['.R'].p, M['.L'].p]; if (e.bande === 'pieds') { const S = av.sq.bones; relier(g.b[0], a, S[I['orteil.R']].getWorldPosition(v()).add(v(0, .3, .5))); relier(g.b[1], b, S[I['orteil.L']].getWorldPosition(v()).add(v(0, .3, .5))); } else { const m = a.clone().add(b).multiplyScalar(.5); if (m.y < 14.4) m.z = Math.max(m.z, 1.75); relier(g.b[0], a, m); relier(g.b[1], m, b); } }
   }

@@ -46,7 +46,7 @@ button.tu,a.tu{cursor:pointer}button.tu:active,a.tu:active{scale:.972}
 @media(hover:hover){.tu::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .3s;background:radial-gradient(260px circle at var(--mx,50%) var(--my,50%),light-dark(#A0614D12,#ffffff14),transparent 70%)}.tu:hover::after{opacity:1}button.tu:hover,a.tu:hover{scale:1.012}}
 @keyframes entre{from{transform:translateY(22px) scale(.975)}}
 .entre .bento>*{animation:entre .85s var(--ressort) backwards}.entre .bento>:nth-child(2){animation-delay:.04s}.entre .bento>:nth-child(3){animation-delay:.08s}.entre .bento>:nth-child(n+4){animation-delay:.12s}
-@media(min-width:860px){.page{padding-inline:24px;padding-top:36px}.bento{grid-template-columns:repeat(4,1fr);gap:14px}.tu{padding:22px}.tu.x4{grid-column:span 4}}
+@media(min-width:860px){.page{padding-inline:24px;padding-top:36px}.bento{grid-template-columns:repeat(4,1fr);gap:14px;grid-auto-flow:dense}.tu{padding:22px}.tu.x4{grid-column:span 4}}
 
 /* Aujourd'hui */
 .piece{position:relative;overflow:hidden;background:linear-gradient(var(--mur) 0 66%,#D9C2AA 66%)}
@@ -161,3 +161,8 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 img.plat{object-fit:cover;border-radius:18px;display:block;background:var(--fill)}.rec img.plat{width:60px;height:60px}.plats img.plat{width:100%;aspect-ratio:4/3;height:auto;border-radius:14px}.diner img.plat{width:104px;height:104px;flex:none}
 .photo{margin:0}.photo img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:22px;display:block}.photo figcaption{font-size:12px;opacity:.75;margin-top:6px}.photo a{color:inherit}
 .source{display:grid;gap:10px;background:var(--fill);border-radius:22px;padding:14px}
+.mini-pas{width:100%;max-width:170px;overflow:visible}.mini-pas text{font:600 9px var(--titre);text-anchor:middle;fill:currentColor;opacity:.75}
+.balade h2{font-size:26px}.balade.encre .btn:not(.b2){background:#fff;color:#3A2C24}.balade.encre .btn.b2{background:#ffffff24;color:#fff}.balade.moutarde .btn.b2{background:var(--card)}
+.legende{display:flex;flex-wrap:wrap;gap:4px 16px}.legende span{display:inline-flex;align-items:center;gap:6px}.legende .tiret{width:16px;border-top:2px dashed var(--ink)}.legende .pt{width:7px;height:7px;border-radius:50%;background:var(--act)}.legende .clair{width:10px;height:10px;border-radius:3px;background:light-dark(#8A5A44,#D9A98A);opacity:.45}
+.rond:disabled{opacity:.3}
+[hidden]{display:none!important}

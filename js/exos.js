@@ -75,6 +75,24 @@ const EXOS = {
   plank: { n: 'Planche', m: 'Abdos, épaules, fessiers', kit: 'tapis', tapis: 1, s: [15, 45],
     k: [{ h: [-7, 30], s: [44, 37], n: -6, a: [72, 8], b: [70, 8], f: [-88, 13], g: [-86, 13], p: -70, q: -70, d: 1.8, l: 'Souffle' }, { h: [-7, 32], s: [44, 38], n: -6, a: [72, 8], b: [70, 8], f: [-88, 13], g: [-86, 13], p: -70, q: -70, d: 1.8, l: 'Inspire' }],
     q: ['Coudes sous les épaules', 'Ligne droite de la tête aux talons', 'Regard vers le sol'], x: 'Le bas du dos se creuse ? Pose les genoux.' },
+  crunch: { n: 'Relevé de buste', m: 'Abdos', kit: 'tapis', tapis: 1, r: [8, 16],
+    k: [{ h: [0, 14], s: [-52, 14], a: [-4, 34], b: [-6, 34], f: [40, 7], g: [36, 7], l: 'Redescends', d: 1.8 }, { h: [0, 14], s: [-44, 34], n: 14, c: -7, a: [18, 47], b: [16, 47], f: [40, 7], g: [36, 7], l: 'Décolle les épaules', d: 1.3, w: .5 }],
+    q: ['Les mains glissent vers les genoux', 'Seules les épaules décollent', 'Bas du dos au sol, menton décollé de la poitrine'], x: 'Ça tire dans la nuque ? Regarde le plafond et monte moins haut.' },
+  valise: { n: 'Marche valise', m: 'Côtés du ventre, prise', kit: 'un poids', v: 'f', poids: 1, uni: 1, s: [20, 40],
+    k: [{ a: [28, 86], b: [-28, 86], d: .5, w: .1 }, { a: [28, 88], b: [-28, 86], f: [12, 34], d: .6, w: .5, l: 'Lève un genou' }, { a: [28, 86], b: [-28, 86], d: .5, w: .1 }, { a: [28, 86], b: [-28, 86], g: [-12, 34], d: .6, w: .5, l: 'L’autre genou' }],
+    q: ['Un poids d’un seul côté', 'Buste droit, il ne penche pas', 'Lève les genoux lentement, sur place'], x: 'Tu penches ? Prends plus léger.' },
+  lateraleG: { n: 'Planche latérale, genoux au sol', m: 'Côtés du ventre, hanches', kit: 'tapis', v: 'f', cote: 1, pz: -42, tapis: 1, uni: 1, s: [10, 30],
+    k: [{ h: [-6, 25], s: [44, 39], n: 14, a: [44, 8], b: [2, 42], f: [-44, 8], g: [-44, 16], d: 1.8, l: 'Souffle' }, { h: [-6, 27], s: [44, 40], n: 14, a: [44, 8], b: [2, 44], f: [-44, 8], g: [-44, 16], d: 1.8, l: 'Inspire' }],
+    q: ['Coude sous l’épaule', 'Ligne droite de la tête aux genoux', 'Pousse le bassin vers le haut'], x: 'L’épaule tire ? Passe à la marche valise.' },
+  laterale: { n: 'Planche latérale', m: 'Côtés du ventre, hanches', kit: 'tapis', v: 'f', cote: 1, tapis: 1, uni: 1, s: [10, 35],
+    k: [{ h: [-7, 26], s: [44, 39], n: 10, a: [44, 8], b: [0, 46], f: [-88, 9], g: [-88, 18], d: 1.8, l: 'Souffle' }, { h: [-7, 28], s: [44, 40], n: 10, a: [44, 8], b: [0, 48], f: [-88, 9], g: [-88, 18], d: 1.8, l: 'Inspire' }],
+    q: ['Coude sous l’épaule', 'Pieds l’un sur l’autre', 'Bassin haut, corps en ligne'], x: 'Trop dur ? Pose les genoux.' },
+  pontL: { n: 'Pont fessier avec poids', m: 'Fessiers, arrière des cuisses', kit: 'tapis et un poids', tapis: 1, poids: 'g', r: [8, 15],
+    k: [{ h: [0, 15], s: [-52, 15], a: [-3, 34], b: [-3, 34], f: [40, 7], g: [36, 7], l: 'Redescends', d: 1.8 }, { h: [-5, 37], s: [-52, 16], n: 24, a: [-9, 47], b: [-9, 47], f: [40, 7], g: [36, 7], l: 'Monte le bassin', d: 1.2, w: 1 }],
+    q: ['Le poids posé sur les hanches, tenu à deux mains', 'Pousse dans les talons', 'Serre les fessiers une seconde en haut'], x: 'Glisse une serviette pliée sous le poids.' },
+  triceps: { n: 'Extension au-dessus de la tête', m: 'Arrière des bras', kit: 'un poids', poids: 'g', r: [8, 14],
+    k: [{ h: [0, 89], a: [6, 190], b: [6, 190], l: 'Tends les bras', d: 1.2 }, { h: [0, 89], a: [-20, 156], b: [-20, 156], l: 'Descends derrière la tête', d: 2 }],
+    q: ['Un seul poids, tenu à deux mains', 'Coudes vers le plafond', 'Ventre serré, sans te cambrer'], x: 'Commence avec ton poids le plus léger.' },
   curl: { n: 'Flexion des bras', m: 'Biceps', kit: 'poids', poids: 2, r: [8, 14],
     k: [{ a: [12, 86], b: [8, 86], l: 'Redescends', d: 2 }, { a: [24, 126], b: [20, 126], l: 'Monte les poids', d: 1.1 }],
     q: ['Coudes collés au corps', 'Monte sans élan', 'Descends en 2 secondes'], x: 'Si le dos bascule, le poids est trop lourd.' },
@@ -126,5 +144,24 @@ const ECHELLES = {
   pull2: { nom: 'Posture', l: ['apart', 'tirhaut'], alt: { epaules: ['rowE'] } },
   core: { nom: 'Gainage', l: ['deadbug', 'birddog', 'plankG', 'plank'], alt: { dos: ['deadbug', 'birddog'], poignets: ['deadbug', 'plankG', 'plank'], genoux: ['deadbug', 'plank'] } },
   acc: { nom: 'Finition', l: ['mollets', 'curl', 'lateral'], alt: { epaules: ['mollets', 'curl'] }, tourne: 1 },
+  /* Mouvements ajoutés seulement quand la zone est choisie */
+  fes: { nom: 'Fessiers, en plus', l: ['pont', 'pontL', 'pont1'], alt: {}, cible: 'fesses' },
+  abd: { nom: 'Abdos, en plus', l: ['crunch'], alt: { dos: ['deadbug'] }, cible: 'abdos', tourne: 1 },
+  obl: { nom: 'Côtés du ventre', l: ['valise', 'lateraleG', 'laterale'], alt: { epaules: ['valise'], genoux: ['valise', 'laterale'] }, cible: 'taille' },
+  bra: { nom: 'Bras', l: ['curl', 'triceps'], alt: { epaules: ['curl'] }, cible: 'bras', tourne: 1 },
+  epa: { nom: 'Épaules', l: ['lateral', 'epaules'], alt: { epaules: ['apart'] }, cible: 'epaules', tourne: 1 },
   cardio: { nom: 'Souffle', l: ['marche', 'stepjack', 'boxe', 'genouxH'], alt: { epaules: ['marche', 'genouxH'], genoux: ['marche', 'boxe'] } }
+};
+
+/* Zones à muscler en priorité. m = mouvements directs, en alternance ; plus = complément des séances de 30 min ;
+   d, i = mouvements qui travaillent la zone directement ou en partie (une série partielle compte pour moitié). */
+const CIBLES = {
+  fesses: { n: 'Fessiers', m: ['hinge', 'fes'], gros: 1, d: ['pont', 'pontL', 'pont1', 'rdl', 'charniere'], i: ['chaise', 'chaiseL', 'squat', 'goblet', 'fente', 'birddog'], t: 'Ponts, charnière de hanches et squats, avec des poids dès que c’est possible.' },
+  cuisses: { n: 'Cuisses', m: ['squat'], plus: 'hinge', gros: 1, d: ['chaise', 'chaiseL', 'squat', 'goblet', 'fente'], i: ['rdl', 'charniere', 'pont', 'pontL', 'pont1'], t: 'Des squats à chaque séance, de plus en plus exigeants.' },
+  abdos: { n: 'Abdos', m: ['core', 'abd'], d: ['deadbug', 'plankG', 'plank', 'crunch'], i: ['birddog', 'genouxH', 'laterale', 'lateraleG', 'goblet'], t: 'Du gainage et des relevés de buste, une fois sur deux.' },
+  taille: { n: 'Taille, poignées d’amour', ado: 'Côtés du ventre', m: ['obl'], plus: 'core', d: ['valise', 'lateraleG', 'laterale'], i: ['deadbug', 'birddog', 'plank', 'plankG', 'boxe'], t: 'Des planches latérales et des marches avec un poids d’un seul côté.', honnete: 'Muscler cette zone la rend plus ferme et plus forte, mais ne fait pas fondre la graisse à cet endroit. Personne ne choisit où elle part.' },
+  bras: { n: 'Bras', m: ['bra'], plus: 'press', d: ['curl', 'triceps'], i: ['mur', 'incline', 'genoux', 'pompe', 'floorpress', 'epaules', 'rowE', 'row1', 'row2', 'tirhaut'], t: 'L’avant et l’arrière des bras, à tour de rôle.' },
+  epaules: { n: 'Épaules', m: ['epa'], plus: 'pull2', d: ['lateral', 'epaules'], i: ['apart', 'mur', 'incline', 'genoux', 'pompe', 'floorpress'], t: 'Élévations latérales et développés, à tour de rôle.' },
+  dos: { n: 'Dos et posture', m: ['pull', 'pull2'], gros: 1, d: ['rowE', 'row1', 'row2', 'apart', 'tirhaut'], i: ['rdl', 'charniere', 'birddog'], t: 'Des tirages avec les poids et l’élastique.' },
+  poitrine: { n: 'Poitrine', m: ['push'], plus: 'press', gros: 1, d: ['mur', 'incline', 'genoux', 'pompe', 'floorpress'], i: [], t: 'Des pompes à ton niveau, puis des développés au sol.' }
 };
