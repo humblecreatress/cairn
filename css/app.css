@@ -170,3 +170,12 @@ img.plat{object-fit:cover;border-radius:18px;display:block;background:var(--fill
 .mvs li{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}.mvs .nomv{flex:1;min-width:0;min-height:48px;text-align:left;padding:4px 0}.mvs .nbs{min-width:22px;text-align:center;font-variant-numeric:tabular-nums}.doute{display:inline-block;font-size:13px;font-weight:600;padding:1px 9px;border-radius:99px;background:var(--fill);color:var(--ink)}
 .bar.zb{grid-template-columns:minmax(0,150px) 1fr 34px;line-height:1.2}.mvs{list-style:none;margin:0;padding:0}.vigap{flex:none;width:112px;height:140px;border-radius:22px;background:var(--fill);overflow:hidden}.btn.colle{position:sticky;bottom:0;z-index:2}
 @media(max-width:350px){.seg button{font-size:14px;padding:4px 2px}}
+
+/* Jeûne */
+.jfig{margin:0;display:grid;gap:6px}.jcorps{display:block;width:100%;max-width:430px;margin:auto}.jcorps text{font:500 12.5px var(--titre);fill:var(--soft)}.jcorps .jn{font-weight:700;font-size:14px;fill:var(--ink)}
+.jflux{animation:jflux 1.5s linear infinite}@keyframes jflux{from{stroke-dashoffset:56}to{stroke-dashoffset:0}}
+.jfrise{display:block;width:100%;overflow:visible}.jfrise text{font:600 12.5px var(--titre);fill:var(--soft)}
+@media(max-width:480px){.jfig{margin-inline:-12px}.jcorps text{font-size:14px}.jcorps .jn{font-size:15.500px}.jfrise text{font-size:14px}}
+.jl{display:inline-block;width:18px;height:5px;border-radius:5px;background:light-dark(#A0614D,#E8A98C)}.jl.s{width:7px;height:7px}.jl.g{background:light-dark(#5F6E49,#B9C6A0)}.jl.c{width:15px;height:4px;border-radius:0;background:radial-gradient(circle,var(--ink) 1.6px,transparent 2px) 0 0/5px 4px}
+.jlist,.jsrc{margin:0;padding-left:20px;display:grid;gap:10px}input[type=time]{font:600 20px var(--titre);color:var(--ink);background:var(--fill);border:0;border-radius:16px;min-height:54px;padding:8px 16px;width:100%}
+.jtot{display:grid;gap:8px}.jtot input{flex:1;background:var(--card);text-align:center}

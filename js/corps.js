@@ -99,11 +99,15 @@ const htmlCorps = () => {
   <details><summary>Tous les relevés</summary>${L.slice().reverse().map(r => `<button class="releve" data-md="${r.d}"><b>${dateFr(r.d)}</b><span class="soft petit">${Object.keys(MESURES).filter(k => r[k]).map(k => `${MESURES[k].n.toLowerCase()} ${nb(r[k])} ${MESURES[k].u}`).join(', ')}</span>${ic('suite')}</button>`).join('')}</details></div>
   <label class="coche"><input type="checkbox" id="suit" ${S.regl.fige ? '' : 'checked'}> Mon avatar suit mes mesures</label>` : ''}${alerteCorps()}<button class="btn w bas" id="mesurer">${ic('plus')}Entrer mes mesures</button></section>`;
 };
-function alerteCorps() {
+/* 'vite' : le poids descend vite ; 'bas' : poids bas pour la taille */
+function poidsAlerte() {
   const L = releves().filter(r => r.kg), z = L[L.length - 1]; if (!z) return '';
   const imc = S.taille ? z.kg / (S.taille / 100) ** 2 : 0, a = L.filter(r => new Date(z.d) - new Date(r.d) >= 14 * 864e5 && new Date(z.d) - new Date(r.d) <= 60 * 864e5)[0];
   const vite = a && (a.kg - z.kg) / a.kg / ((new Date(z.d) - new Date(a.d)) / 6048e5) > .01;
-  return imc && imc < 18.5 || vite ? `<div class="note"><p>${vite ? 'Ton poids descend vite. Manger assez fait partie de l’entraînement' : 'Pour ta taille, ce poids est plutôt bas. Manger assez fait partie de l’entraînement'} : parles-en à un médecin, surtout si tu te sens fatigué·e.</p></div>` : '';
+  return vite ? 'vite' : imc && imc < 18.5 ? 'bas' : '';
+}
+function alerteCorps() {
+  const w = poidsAlerte(), vite = w === 'vite'; return w ? `<div class="note"><p>${vite ? 'Ton poids descend vite. Manger assez fait partie de l’entraînement' : 'Pour ta taille, ce poids est plutôt bas. Manger assez fait partie de l’entraînement'} : parles-en à un médecin, surtout si tu te sens fatigué·e.</p></div>` : '';
 }
 function brancherCorps(re) {
   const opt = { look: 'moi', tenue: S.regl.tenue, acc: S.regl.acc, angles: [0, 1, 2, 3], marge: () => ({ h: 30, b: (document.querySelector('.temps')?.offsetHeight || 0) + 18 }) }, n = releves().length;

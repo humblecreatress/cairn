@@ -70,6 +70,7 @@ function propreExt(S) {
   S.extX = (Array.isArray(S.extX) ? S.extX : []).filter(i => typeof i === 'string');
   S.appris = Object.fromEntries(Object.entries(obj(S.appris) ? S.appris : {}).filter(([k, v]) => ID(k) && nb(v, 0, 1e6) !== null).map(([k, v]) => [k, +v]));
   S.noms = Object.fromEntries(Object.entries(obj(S.noms) ? S.noms : {}).filter(([, v]) => obj(v) && (typeof v.id === 'string' || typeof v.n === 'string')).map(([k, v]) => [k, typeof v.id === 'string' ? { id: v.id } : { n: tx(v.n, 60), g: ge(v.g), z: zo(v.z), zi: zo(v.zi) }]));
+  if (S.jeune !== undefined) { const j = obj(S.jeune) ? S.jeune : null, T = v => nb(v, 1, 1e14); if (!j) delete S.jeune; else S.jeune = { ok: [0, 1, 'avis'].includes(j.ok) ? j.ok : null, av: j.av ? 1 : 0, h: [12, 14, 16].includes(j.h) ? j.h : 12, t: T(j.t), m: Math.min(T(j.m) || 0, Date.now() + 864e5), L: (Array.isArray(j.L) ? j.L : []).filter(x => obj(x) && T(x.t) && T(x.f)).slice(-14).map(x => ({ t: T(x.t), f: T(x.f), ...(['bien', 'moyen', 'mal'].includes(x.r) ? { r: x.r } : {}) })) }; }
   return S;
 }
 const dernierEffort = S => Math.max(0, S.hist.at(-1)?.t || 0, ...(S.ext || []).filter(compteExt).map(e => e.t));
